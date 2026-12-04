@@ -174,13 +174,19 @@ export function describe(q) {
     ].filter(l => l !== null).join('\n');
 }
 
+/** "Party favors: 30 jars for a wedding on Feb 2 (Q-F62NNH)". */
+export function subject(q) {
+    const day = new Date(q.eventDate + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const event = q.eventType === 'Other' ? 'an event' : `a ${q.eventType.toLowerCase()}`;
+    return `Party favors: ${q.qty} jars for ${event} on ${day} (${q.id})`;
+}
+
 /**
  * Emails the owner about a new request through Resend, when the site has a key and an address
  * to send to (RESEND_API_KEY, FAVORS_NOTIFY_TO). Replies go straight to the customer.
  */
 export async function notifyOwner(env, q, origin) {
     if (!env.RESEND_API_KEY || !env.FAVORS_NOTIFY_TO) return false;
-    const day = new Date(q.eventDate + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
     const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
@@ -188,7 +194,7 @@ export async function notifyOwner(env, q, origin) {
             from: env.FAVORS_FROM || 'Bogabee Apiaries <updates@ayrsoftware.com>',
             to: env.FAVORS_NOTIFY_TO.split(',').map(s => s.trim()).filter(Boolean),
             reply_to: q.email,
-            subject: `Party favors: ${q.qty} jars for a ${q.eventType.toLowerCase()} on ${day} (${q.id})`,
+            subject: subject(q),
             text: `${describe(q)}\n\nOpen it in the hub: ${origin}/hub/favors/#${q.id}\nReply to this email to write to ${q.name}.\n`,
         }),
     });

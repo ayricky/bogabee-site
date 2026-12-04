@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { price, money, earliestDate } from '../public/assets/js/favors-pricing.js';
-import { readQuote, readLogo, describe, FieldError } from '../server/favors.js';
+import { readQuote, readLogo, describe, subject, FieldError } from '../server/favors.js';
 
 const TODAY = '2026-12-04';
 const good = {
@@ -73,4 +73,10 @@ test('the owner email lists every choice', () => {
     assert.match(text, /Event: Wedding, Saturday, June 12, 2027/);
     assert.match(text, /\(732\) 555-0142/);
     assert.doesNotMatch(text, /null|undefined/);
+});
+
+test('the owner email subject reads naturally', () => {
+    const q = { ...readQuote(good, TODAY), id: 'Q-TEST' };
+    assert.equal(subject(q), 'Party favors: 25 jars for a wedding on Jun 12 (Q-TEST)');
+    assert.equal(subject({ ...q, eventType: 'Other' }), 'Party favors: 25 jars for an event on Jun 12 (Q-TEST)');
 });

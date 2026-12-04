@@ -102,6 +102,77 @@ try {
         assert.equal((await api('POST', '/api/hub/media', svg)).status, 400);
         assert.equal((await get('/media/..%2F..%2Fetc')).status, 404);
     });
+    // ---------- Party favors ----------
+    const day = d => { const t = new Date(); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+    const request = { jar: 'small', qty: 25, addons: ['dipper', 'label'], assembly: 'assembled', labelText: 'Sam & Alex', eventType: 'Wedding',
+        eventDate: day(60), color: 'Sage', notes: 'Pickup please', name: 'Sam Rivera', email: 'sam@example.com', phone: '732-555-0142' };
+    const sendQuote = (quote, { logo, website, origin = B } = {}) => {
+        const form = new FormData();
+        form.append('quote', JSON.stringify(quote));
+        if (logo) form.append('logo', logo);
+        if (website) form.append('website', website);
+        return fetch(B + '/api/favors/quote', { method: 'POST', body: form, headers: origin ? { origin } : {} });
+    };
+    let quoteId;
+    await check('favors: the form page is built and linked from the nav', async () => {
+        const page = await text(await get('/favors/'));
+        assert.match(page, /id="quote-form"/);
+        assert.match(await text(await get('/')), /href="\/favors\/"/);
+    });
+    await check('favors: requests from other sites are refused', async () => {
+        assert.equal((await sendQuote(request, { origin: 'https://evil.example' })).status, 403);
+        assert.equal((await sendQuote(request, { origin: null })).status, 403);
+    });
+    await check('favors: a bad field comes back named', async () => {
+        const r = await sendQuote({ ...request, eventDate: day(3) });
+        assert.equal(r.status, 400);
+        assert.equal((await r.json()).field, 'eventDate');
+        const fake = await sendQuote(request, { logo: new File(['<script>alert(1)</script>'], 'logo.png', { type: 'image/png' }) });
+        assert.equal((await fake.json()).field, 'logo');
+    });
+    await check('favors: a request is saved at the server\'s price, with its logo', async () => {
+        const png = new File([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')], 'monogram.png', { type: 'image/png' });
+        const r = await sendQuote({ ...request, total: 1, perJar: 1 }, { logo: png });
+        assert.equal(r.status, 201);
+        const body = await r.json();
+        assert.match(body.id, /^Q-[2-9A-Z]{6}$/);
+        assert.equal(body.total, (500 + 150 + 100 + 100) * 25);
+        quoteId = body.id;
+    });
+    await check('favors: a bot filling the hidden field is answered but not saved', async () => {
+        assert.equal((await sendQuote(request, { website: 'http://spam.example' })).status, 201);
+    });
+    await check('favors: only owners see requests', async () => {
+        assert.equal((await get('/api/hub/favors')).status, 401);
+        assert.equal((await get(`/api/hub/favors/${quoteId}/logo`)).status, 401);
+        const { quotes } = await (await get('/api/hub/favors', { headers: await as() })).json();
+        assert.equal(quotes.length, 1);
+        const q = quotes[0];
+        assert.equal(q.id, quoteId);
+        assert.equal(q.status, 'new');
+        assert.equal(q.total, 21250);
+        assert.equal(q.phone, '7325550142');
+        assert.equal(q.logoName, 'monogram.png');
+        assert.equal(q.sender, undefined);
+    });
+    await check('favors: the logo downloads as a file, never inline', async () => {
+        const r = await get(`/api/hub/favors/${quoteId}/logo`, { headers: await as() });
+        assert.equal(r.status, 200);
+        assert.match(r.headers.get('content-disposition'), /^attachment; filename="Q-[2-9A-Z]{6}-logo\.png"$/);
+        assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    });
+    await check('favors: Danny approves, marks paid and can undo', async () => {
+        const put = async (status, id = quoteId) => api('PUT', `/api/hub/favors/${id}`, { status });
+        assert.equal((await (await put('approved')).json()).quote.status, 'approved');
+        assert.equal((await (await put('paid')).json()).quote.status, 'paid');
+        assert.equal((await put('shipped')).status, 400);
+        assert.equal((await put('paid', 'Q-NOPE00')).status, 404);
+        assert.equal((await api('PUT', `/api/hub/favors/${quoteId}`, { status: 'new' }, { origin: 'https://evil.example' })).status, 403);
+    });
+    await check('favors: one sender gets five requests an hour', async () => {
+        for (let i = 0; i < 4; i++) assert.equal((await sendQuote(request)).status, 201);
+        assert.equal((await sendQuote(request)).status, 429);
+    });
     console.log(`\n${n} checks passed`);
 } catch (err) {
     console.log(site.log().split('\n').filter(l => /error|Error/.test(l)).slice(-20).join('\n'));

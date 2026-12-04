@@ -149,8 +149,57 @@ try {
             assert.match(await (await page.request.get(B + '/apiary/')).text(), new RegExp(headline.replace('.', '\\.')));
         });
 
+        await check(`${label}: a customer builds favors and sends the request`, async () => {
+            const cust = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+            const p = await cust.newPage();
+            const custErrors = [];
+            p.on('console', m => { if (m.type() === 'error' && !/status of 400/.test(m.text())) custErrors.push(m.text()); });
+            p.on('pageerror', e => custErrors.push(e.message));
+            await p.goto(B + '/favors/');
+            const { violations } = await new AxeBuilder({ page: p }).analyze();
+            assert.deepEqual(violations.map(v => `${v.id}: ${v.nodes.map(x => x.target).join(' ')}`), [], `${label} /favors/`);
+            assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${label} /favors/ scrolls sideways`);
+
+            // Sending it empty points at the first missing field.
+            await p.click('#submit');
+            await p.locator('#err-eventType').waitFor();
+            assert.equal(await p.evaluate(() => document.activeElement.id), 'eventType');
+
+            await p.locator('label.choice', { hasText: 'Classic jar' }).click();
+            await p.locator('label.choice', { hasText: 'Custom label' }).click();
+            await p.fill('#labelText', 'Sam & Alex 6.12');
+            await p.click('.quick button[data-qty="50"]');
+            assert.equal(await p.textContent('#total'), '$500');
+            await p.selectOption('#eventType', 'Wedding');
+            assert.equal(await p.locator('#err-eventType').isHidden(), true);
+            const date = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
+            await p.fill('#eventDate', date);
+            await p.locator('label.swatch', { hasText: 'Sage' }).click();
+            await p.setInputFiles('#logo', { name: 'monogram.png', mimeType: 'image/png', buffer: PNG });
+            await p.fill('#name', `Sam ${label}`);
+            await p.fill('#email', 'sam@example.com');
+            await p.fill('#phone', '(732) 555-0142');
+            await p.click('#submit');
+            await p.locator('#done').getByText('We have your request.').waitFor();
+            assert.match(await p.textContent('#done'), /50 × Classic jar \(8 oz\)[\s\S]*\$500/);
+            if (SHOTS) await p.screenshot({ path: `${SHOTS}/favors-done-${label}.png` });
+            assert.deepEqual(custErrors, []);
+            await cust.close();
+        });
+
+        await check(`${label}: the request shows in the hub and Danny approves it`, async () => {
+            await page.goto(B + '/hub/favors/');
+            await page.locator('#quotes button', { hasText: `Sam ${label}` }).click();
+            await page.locator('#detail').getByText('Sam & Alex 6.12').waitFor();
+            assert.match(await page.textContent('#detail'), /monogram\.png/);
+            await page.locator('#detail button', { hasText: 'Approve' }).click();
+            await toast(page).getByText(`Approved: Sam ${label}`).waitFor();
+            assert.equal(await page.locator('#detail .tag').textContent(), 'Approved');
+            if (SHOTS) await page.screenshot({ path: `${SHOTS}/hub-favors-${label}.png` });
+        });
+
         await check(`${label}: the coming-soon screens load`, async () => {
-            for (const path of SCREENS.slice(2)) {
+            for (const path of SCREENS.slice(2).filter(s => s !== '/hub/favors/')) {
                 await page.goto(B + path);
                 await page.getByText('Coming soon').waitFor();
             }

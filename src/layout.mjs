@@ -14,6 +14,7 @@ export { ICON };
 const NAV = [
     { href: '/apiary/', label: 'The Apiary', key: 'apiary' },
     { href: '/journal/', label: 'Journal', key: 'journal' },
+    { href: '/favors/', label: 'Party favors', key: 'favors' },
     { href: '/#order', label: 'Jars', key: 'jars' },
 ];
 

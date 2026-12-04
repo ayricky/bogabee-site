@@ -121,7 +121,9 @@
     .b2-toggle:hover { opacity: 1; }
     .b2.staged, .b2-shadow.staged, .b2-fx.staged { position: absolute; z-index: 3; }
     .b2-shadow.staged { z-index: 2; }
-    @media (prefers-reduced-motion: reduce) { .b2.flying .b2-wing { animation: none; opacity: .75; } .b2.asleep .b2-roll { animation: none; } }`;
+    @media (prefers-reduced-motion: reduce) { .b2.flying .b2-wing { animation: none; opacity: .75; } .b2.asleep .b2-roll { animation: none; } }
+    /* iPhone Smart Invert flips everything but photos, and the bee is drawn, not a photo. Flip it back. */
+    @media (inverted-colors: inverted) { .b2, .b2-shadow, .b2-fx { filter: invert(1) hue-rotate(180deg); } }`;
 
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     let reduce = motion.matches;

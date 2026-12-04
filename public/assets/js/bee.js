@@ -5,6 +5,31 @@
 (function () {
     const BROWN = '#563621', GOLD = '#f4d34a', DARK = '#2b1a0f', CREAM = '#fffdf7';
 
+    // Dark-mode extensions such as Dark Reader recolor drawn shapes with stylesheets of their own,
+    // which turned the bee into a negative. Colors set inline with !important outrank those, so
+    // every color the bee draws with is pinned here: in the SVG markup and on its effects.
+    const SHAPE_COLORS = { 'b2-membrane': `fill:rgb(255 253 247 / .62);stroke:${BROWN}`, 'b2-vein': `stroke:${BROWN}` };
+    const BOX_COLORS = {
+        'b2-shadow': ['background', 'radial-gradient(closest-side, rgb(36 24 14 / .22), transparent)'],
+        'b2-trail': ['background', GOLD], 'b2-pollen': ['background', GOLD], 'b2-z': ['color', BROWN],
+    };
+    const important = css => css.split(';').map(d => d + ' !important').join(';');
+    function pin(svg) {
+        return svg.replace(/<([a-z]+)\b([^>]*?)(\/?)>/gi, (tag, name, attrs, end) => {
+            const css = [];
+            const cls = /\bclass="([^"]*)"/.exec(attrs);
+            if (cls && SHAPE_COLORS[cls[1]]) css.push(SHAPE_COLORS[cls[1]]);
+            attrs = attrs.replace(/\s(fill|stroke)="([^"]*)"/g, (_, k, v) => { css.push(`${k}:${v}`); return ''; });
+            if (!css.length) return tag;
+            const decl = important(css.join(';'));
+            return /\bstyle="/.test(attrs) ? `<${name}${attrs.replace(/\bstyle="/, `style="${decl};`)}${end}>` : `<${name}${attrs} style="${decl}"${end}>`;
+        });
+    }
+    function pinBox(el, cls) {
+        const c = BOX_COLORS[cls];
+        if (c) el.style.setProperty(c[0], c[1], 'important');
+    }
+
     // ---------- Skins ----------
     let uid = 0;
     function logoSkin() {
@@ -19,7 +44,7 @@
             </g></g>`;
         };
         const leg = d => `<path d="${d}"/><path d="${d}" transform="matrix(-1 0 0 1 64 0)"/>`;
-        return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        return pin(`<svg viewBox="0 0 64 64" aria-hidden="true">
             <defs><clipPath id="${id}"><ellipse cx="32" cy="41.5" rx="8.6" ry="11.2"/></clipPath></defs>
             <g class="b2-legs" fill="none" stroke="${BROWN}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
                 ${leg('M27.4 25.6 21.6 23.4 18.6 24.6')}${leg('M27 28.6 21 30.6 18.8 33.8')}${leg('M27.8 31.4 23.4 36.2 22.6 40.6')}
@@ -34,7 +59,7 @@
             <ellipse cx="28.3" cy="18" rx="1.9" ry="2.7" fill="${DARK}"/><ellipse cx="35.7" cy="18" rx="1.9" ry="2.7" fill="${DARK}"/>
             <path d="M30.4 14.6 27.6 10.2 23.8 8.8M33.6 14.6 36.4 10.2 40.2 8.8" fill="none" stroke="${BROWN}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
             ${wing('l')}${wing('r')}
-        </svg>`;
+        </svg>`);
     }
     // A rounder, fuzzier bumblebee: a fur fringe drawn as a dotted outline, small wings.
     function bumbleSkin() {
@@ -47,7 +72,7 @@
             </g></g>`;
         };
         const leg = d => `<path d="${d}"/><path d="${d}" transform="matrix(-1 0 0 1 64 0)"/>`;
-        return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        return pin(`<svg viewBox="0 0 64 64" aria-hidden="true">
             <defs><clipPath id="${id}"><ellipse cx="32" cy="40" rx="12" ry="13.4"/></clipPath></defs>
             <g class="b2-legs" fill="none" stroke="${BROWN}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 ${leg('M24.6 26 19 24 16.4 25.6')}${leg('M24.4 30 18.6 32.2 17 35.6')}${leg('M25.6 34 21.4 38.8 21 43')}
@@ -63,9 +88,9 @@
             <ellipse cx="28.2" cy="16" rx="1.9" ry="2.4" fill="${DARK}"/><ellipse cx="35.8" cy="16" rx="1.9" ry="2.4" fill="${DARK}"/>
             <path d="M30.2 12.6 28.4 8.6 25.2 7.6M33.8 12.6 35.6 8.6 38.8 7.6" fill="none" stroke="${BROWN}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
             ${wing('l')}${wing('r')}
-        </svg>`;
+        </svg>`);
     }
-    const JAR = `<svg viewBox="0 0 16 18" aria-hidden="true"><rect x="4" y="1" width="8" height="3" rx="1" fill="#c9a24a"/><path d="M3 4.5h10a1 1 0 0 1 1 1V15a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5.5a1 1 0 0 1 1-1Z" fill="#e0a526"/><rect x="5" y="8" width="6" height="5" rx="2.5" fill="${CREAM}"/></svg>`;
+    const JAR = pin(`<svg viewBox="0 0 16 18" aria-hidden="true"><rect x="4" y="1" width="8" height="3" rx="1" fill="#c9a24a"/><path d="M3 4.5h10a1 1 0 0 1 1 1V15a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5.5a1 1 0 0 1 1-1Z" fill="#e0a526"/><rect x="5" y="8" width="6" height="5" rx="2.5" fill="${CREAM}"/></svg>`);
 
     // ---------- Variations ----------
     const VARIANTS = [
@@ -89,8 +114,8 @@
     .b2::backdrop, .b2-shadow::backdrop, .b2-fx::backdrop { display: none; }
     .b2-roll { position: relative; z-index: 1; width: 100%; height: 100%; transition: scale .35s cubic-bezier(.16,1,.3,1); }
     .b2 svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px .5px rgb(43 26 15 / .35)); }
-    .b2-membrane { fill: rgb(255 253 247 / .62); stroke: ${BROWN}; stroke-width: .9; stroke-linejoin: round; }
-    .b2-vein { fill: none; stroke: ${BROWN}; stroke-width: .55; stroke-linecap: round; opacity: .55; }
+    .b2-membrane { stroke-width: .9; stroke-linejoin: round; }
+    .b2-vein { fill: none; stroke-width: .55; stroke-linecap: round; opacity: .55; }
     .b2-wing { transform-box: view-box; transform-origin: 28.5px 27px; transition: rotate .3s cubic-bezier(.16,1,.3,1); }
     .b2-legs { opacity: 0; transition: opacity .3s; }
     .b2.flying .b2-wing { animation: b2-flap 46ms linear infinite alternate; }
@@ -107,13 +132,13 @@
     @keyframes b2-pop { from { scale: 0; } }
     .b2-drop { position: absolute; width: 22px; height: 25px; translate: -50% -50%; animation: b2-drop .45s ease-in forwards; }
     @keyframes b2-drop { to { translate: -50% 18px; scale: .55; opacity: 0; } }
-    .b2-trail { position: absolute; width: 5px; height: 5px; border-radius: 50%; translate: -50% -50%; background: ${GOLD}; box-shadow: 0 0 0 1px rgb(224 165 38 / .55); animation: b2-trail 1.5s ease-out forwards; }
+    .b2-trail { position: absolute; width: 5px; height: 5px; border-radius: 50%; translate: -50% -50%; box-shadow: 0 0 0 1px rgb(224 165 38 / .55); animation: b2-trail 1.5s ease-out forwards; }
     @keyframes b2-trail { to { opacity: 0; scale: .3; } }
-    .b2-shadow { z-index: 9998; width: 30px; height: 16px; translate: -15px -8px; border-radius: 50%; background: radial-gradient(closest-side, rgb(36 24 14 / .22), transparent); will-change: transform, opacity; }
+    .b2-shadow { z-index: 9998; width: 30px; height: 16px; translate: -15px -8px; border-radius: 50%; will-change: transform, opacity; }
     .b2-fx { z-index: 9999; width: 0; height: 0; }
-    .b2-pollen { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: ${GOLD}; box-shadow: 0 0 0 1px rgb(224 165 38 / .6); animation: b2-pollen 1.6s ease-out forwards; }
+    .b2-pollen { position: absolute; width: 5px; height: 5px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(224 165 38 / .6); animation: b2-pollen 1.6s ease-out forwards; }
     @keyframes b2-pollen { to { translate: var(--dx) 18px; opacity: 0; scale: .4; } }
-    .b2-z { position: absolute; font: italic 500 15px/1 Fraunces, Georgia, serif; color: ${BROWN}; animation: b2-z 2.2s ease-out forwards; }
+    .b2-z { position: absolute; font: italic 500 15px/1 Fraunces, Georgia, serif; animation: b2-z 2.2s ease-out forwards; }
     @keyframes b2-z { from { opacity: 0; translate: 0 0; scale: .6; } 20% { opacity: 1; } to { opacity: 0; translate: 16px -34px; scale: 1.2; } }
     .b2-bump { animation: b2-bump .5s cubic-bezier(.3,1.6,.5,1); }
     @keyframes b2-bump { 40% { scale: 1.15; } }
@@ -142,6 +167,7 @@
     function makeEl(cls, html, E) {
         const el = document.createElement('div');
         el.className = cls + (E.staged ? ' staged' : '');
+        pinBox(el, cls);
         if (html) el.innerHTML = html;
         el.setAttribute('aria-hidden', 'true');
         if (E.staged) { E.layer.appendChild(el); return el; }
@@ -272,6 +298,7 @@
         function burst(cls, x, y, extra) {
             const s = document.createElement('span');
             s.className = cls;
+            pinBox(s, cls);
             s.style.left = x + 'px'; s.style.top = y + 'px';
             if (extra) extra(s);
             fx.appendChild(s);

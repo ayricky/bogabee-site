@@ -148,7 +148,9 @@
     .b2-shadow.staged { z-index: 2; }
     @media (prefers-reduced-motion: reduce) { .b2.flying .b2-wing { animation: none; opacity: .75; } .b2.asleep .b2-roll { animation: none; } }
     /* iPhone Smart Invert flips everything but photos, and the bee is drawn, not a photo. Flip it back. */
-    @media (inverted-colors: inverted) { .b2, .b2-shadow, .b2-fx { filter: invert(1) hue-rotate(180deg); } }`;
+    @media (inverted-colors: inverted) { .b2, .b2-shadow, .b2-fx { filter: invert(1) hue-rotate(180deg); } }
+    /* Safari's Adaptive Dark Mode repaints drawn graphics on light sites. The bee is the logo's bee: keep its colors. */
+    .b2, .b2-shadow, .b2-fx { color-scheme: light only; }`;
 
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     let reduce = motion.matches;

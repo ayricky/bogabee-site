@@ -125,8 +125,8 @@ ${latest.length ? `
             <div>
                 <span class="eyebrow">Party favors</span>
                 <h2 class="display" id="favors-title">Honey for weddings and showers.</h2>
-                <p>Mini jars with dippers, ribbons and custom labels. Send us your date and how many guests.</p>
-                <a class="btn btn-lg" href="${DM}" target="_blank" rel="noopener">Ask about favors</a>
+                <p>Mini jars with dippers, ribbons and custom labels, priced as you build them.</p>
+                <a class="btn btn-lg" href="/favors/">Build your favors</a>
             </div>
         </div>
     </section>

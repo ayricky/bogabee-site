@@ -53,7 +53,7 @@ export const notFoundPage = () => layout({
 });
 
 /** Every public page, for search engines. The build and the hub's Functions both use it. */
-export const sitemapUrls = posts => ['/', '/apiary/', '/journal/', ...published(posts).map(postPath)];
+export const sitemapUrls = posts => ['/', '/apiary/', '/journal/', '/favors/', ...published(posts).map(postPath)];
 export const sitemap = posts => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${sitemapUrls(posts).map(u => `  <url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}

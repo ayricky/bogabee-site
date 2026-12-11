@@ -1,0 +1,41 @@
+/* The hub's Party favors screen. */
+.f-layout { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.f-layout > * { min-width: 0; }
+.f-list { position: sticky; top: 24px; }
+.quotes { list-style: none; margin: 0; padding: 8px; display: grid; gap: 2px; max-height: calc(100svh - 220px); overflow-y: auto; }
+.quotes:empty { display: none; }
+.quotes button { display: grid; gap: 4px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.quotes button:hover { background: rgb(244 211 74 / 0.12); }
+.quotes button[aria-current="true"] { background: rgb(244 211 74 / 0.28); }
+.q-top { display: flex; justify-content: space-between; gap: 12px; }
+.q-top b { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-total { flex: none; font-variant-numeric: tabular-nums; }
+.quotes small { display: block; font-size: 13px; color: var(--muted); }
+.quotes small .tag { margin-right: 6px; }
+
+.f-detail .panel-head { align-items: start; flex-wrap: nowrap; }
+.f-detail h2 { font: italic 400 26px/1.15 var(--display); overflow-wrap: anywhere; }
+.f-detail h2:focus { outline: none; }
+.f-detail h2 small { display: block; margin-top: 6px; font: 400 13px/1.3 var(--sans); color: var(--muted); }
+.f-detail .panel-body { display: grid; gap: 18px; }
+.f-detail .panel-body > * { min-width: 0; }
+.facts { display: grid; margin: 0; }
+.facts div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.facts dt { flex: none; color: var(--muted); }
+.facts dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.facts .sub { display: block; font-size: 13px; color: var(--muted); }
+.facts .total { border-bottom: 0; align-items: baseline; }
+.facts .total dd { font: italic 400 30px/1 var(--display); }
+.dot { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+.callout { padding: 12px 14px; border-radius: 12px; background: rgb(244 211 74 / 0.18); overflow-wrap: anywhere; }
+.callout b { font-weight: 500; }
+.notes h3 { margin: 0 0 6px; font: 500 14px/1.2 var(--sans); color: var(--muted); }
+.notes p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.contact, .f-detail .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.contact a.btn { text-decoration: none; overflow-wrap: anywhere; }
+.f-detail .acts .btn { flex: 1 1 auto; justify-content: center; }
+@media (max-width: 1080px) {
+    .f-layout { grid-template-columns: minmax(0, 1fr); }
+    .f-list { position: static; }
+    .quotes { max-height: 360px; }
+}

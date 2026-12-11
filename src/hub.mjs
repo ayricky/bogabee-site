@@ -2,7 +2,7 @@
 // screen. The hub sits behind Cloudflare Access (functions/hub/_middleware.js).
 import { esc } from './content.mjs';
 
-function hubLayout({ title, screen, body, css = [], js = [] }) {
+function hubLayout({ title, screen, body, css = [], js = [], modules = [] }) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -28,6 +28,7 @@ ${body}
 
     <script src="/hub/hub.js"></script>
 ${js.map(src => `    <script src="${src}"></script>`).join('\n')}
+${modules.map(src => `    <script type="module" src="${src}"></script>`).join('\n')}
 </body>
 </html>
 `;
@@ -37,7 +38,6 @@ ${js.map(src => `    <script src="${src}"></script>`).join('\n')}
 const SOON = [
     { screen: 'orders', title: 'Orders', line: 'Orders paid on the site, with porch pickup codes.' },
     { screen: 'events', title: 'Events', line: 'Event check-in, with the guest list for each market.' },
-    { screen: 'favors', title: 'Party favors', line: 'Quote requests for wedding and shower favors.' },
     { screen: 'hubspot', title: 'HubSpot', line: 'What the site sends to HubSpot, and anything that failed.' },
 ];
 
@@ -151,11 +151,30 @@ const apiary = `        <header class="hub-head">
             </aside>
         </div>`;
 
+const favors = `        <header class="hub-head">
+            <div><h1>Party favors</h1></div>
+            <div class="hub-actions"><a class="btn btn-quiet" href="/favors/" target="_blank" rel="noopener">Open the form</a></div>
+        </header>
+
+        <p class="load-err" id="load-err" role="alert" hidden></p>
+        <div class="f-layout" id="layout" aria-busy="true">
+            <section class="panel f-list" aria-labelledby="list-title">
+                <div class="panel-head">
+                    <h2 id="list-title">Requests</h2>
+                    <div class="chips" role="group" aria-label="Show" id="chips"></div>
+                </div>
+                <ul class="quotes" id="quotes"></ul>
+                <p class="empty" id="empty" hidden></p>
+            </section>
+            <section class="panel f-detail" id="detail" aria-label="Request"></section>
+        </div>`;
+
 /** Every hub page, as [path under dist/, html]. */
 export function hubPages() {
     return [
         ['hub/index.html', hubLayout({ title: 'Journal', screen: 'journal', body: journal, css: ['/hub/editor.css', '/hub/journal.css'], js: ['/hub/photos.js', '/hub/editor.js', '/hub/journal.js'] })],
         ['hub/apiary/index.html', hubLayout({ title: 'Apiary page', screen: 'apiary', body: apiary, css: ['/hub/editor.css', '/hub/apiary.css'], js: ['/hub/photos.js', '/hub/editor.js', '/hub/apiary.js'] })],
+        ['hub/favors/index.html', hubLayout({ title: 'Party favors', screen: 'favors', body: favors, css: ['/hub/favors.css'], modules: ['/hub/favors.js'] })],
         ...SOON.map(s => [`hub/${s.screen}/index.html`, hubLayout({
             title: s.title, screen: s.screen,
             body: `        <header class="hub-head"><div><h1>${esc(s.title)}</h1></div></header>

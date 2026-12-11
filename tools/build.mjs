@@ -7,6 +7,7 @@ import { ORIGIN } from '../src/layout.mjs';
 import { published, postPath, PHOTOS } from '../src/content.mjs';
 import { homePage, apiaryPage, journalPage, postPage, notFoundPage, sitemap, sitemapUrls } from '../src/pages.mjs';
 import { hubPages } from '../src/hub.mjs';
+import { favorsPage } from '../src/favors.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'dist');
@@ -38,6 +39,7 @@ const page = (path, html) => {
 page('/', homePage(posts));
 page('/apiary/', apiaryPage(apiary));
 page('/journal/', journalPage(posts));
+page('/favors/', favorsPage());
 for (const p of live) page(postPath(p), postPage(p, posts));
 writeFileSync(join(out, '404.html'), notFoundPage());
 

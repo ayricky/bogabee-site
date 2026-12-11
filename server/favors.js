@@ -95,13 +95,13 @@ export async function readLogo(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const is = (...b) => b.every((v, i) => bytes[i] === v);
     const text = () => new TextDecoder().decode(bytes.slice(0, 2048)).trimStart();
-    const ok = { png: () => is(0x89, 0x50, 0x4e, 0x47), jpg: () => is(0xff, 0xd8, 0xff), pdf: () => is(0x25, 0x50, 0x44, 0x46), svg: () => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(text()) }[ext];
+    const ok = { png: () => is(0x89, 0x50, 0x4e, 0x47), jpg: () => is(0xff, 0xd8, 0xff), pdf: () => is(0x25, 0x50, 0x44, 0x46), svg: () => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>\s*)?<svg[\s>]/i.test(text()) }[ext];
     if (!ok || !ok()) throw new FieldError('logo', 'Use a PNG, JPG, SVG or PDF file.');
     return { ext, bytes };
 }
 
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
-const newId = () => 'Q-' + [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHABET[b % ALPHABET.length]).join('');
+export const newId = () => 'Q-' + [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHABET[b % ALPHABET.length]).join('');
 
 /** A one-way hash of the sender's IP, so the hourly limit works without storing addresses. */
 export async function senderHash(ip, salt) {

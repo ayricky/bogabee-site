@@ -93,7 +93,7 @@ function renderDetail(q, focus) {
 }
 
 async function move(q, to, { undoable = true } = {}) {
-    if (to === 'declined' && !(await confirm({ title: `Decline ${q.name}'s request?`, body: 'It stays in the list under Declined. Let them know by email or text.', ok: 'Decline', danger: true }))) return;
+    if (to === 'declined' && undoable && !(await confirm({ title: `Decline ${q.name}'s request?`, body: 'It stays in the list under Declined. Let them know by email or text.', ok: 'Decline', danger: true }))) return;
     const from = q.status;
     try {
         const { quote } = await api('PUT', `favors/${encodeURIComponent(q.id)}`, { status: to });

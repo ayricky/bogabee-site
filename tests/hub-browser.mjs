@@ -198,6 +198,30 @@ try {
             if (SHOTS) await page.screenshot({ path: `${SHOTS}/hub-favors-${label}.png` });
         });
 
+        await check(`${label}: declining asks first, and undoing a reopen doesn't`, async () => {
+            await page.locator('#detail button', { hasText: 'Decline' }).click();
+            await confirmYes(page);
+            await toast(page).getByText(`Declined: Sam ${label}`).waitFor();
+            await page.locator('#detail button', { hasText: 'Reopen' }).click();
+            await toast(page).getByText(`Moved back to new: Sam ${label}`).waitFor();
+            await toast(page).locator('.toast-undo').click();
+            await page.locator('#detail .tag', { hasText: 'Declined' }).waitFor();
+            assert.equal(await page.locator('dialog[open]').count(), 0);
+        });
+
+        await check(`${label}: markup a customer types shows as text in the hub`, async () => {
+            const quote = { jar: 'small', qty: 25, addons: [], assembly: 'assembled', labelText: '', eventType: 'Birthday party',
+                eventDate: new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10), color: 'Sage', notes: '',
+                name: `&lt;img src=x onerror=window.pwned=1&gt; ${label}`, email: 'x@example.com', phone: '732-555-0142' };
+            const r = await page.request.post(B + '/api/favors/quote', { headers: { origin: B }, multipart: { quote: JSON.stringify(quote) } });
+            assert.equal(r.status(), 201, await r.text());
+            await page.goto(B + '/hub/favors/');
+            await page.locator('#quotes button', { hasText: `<img src=x onerror=window.pwned=1> ${label}` }).click();
+            await page.locator('#detail h2', { hasText: '<img src=x' }).waitFor();
+            assert.equal(await page.evaluate(() => window.pwned), undefined);
+            assert.equal(await page.locator('#quotes img, #detail img').count(), 0);
+        });
+
         await check(`${label}: the coming-soon screens load`, async () => {
             for (const path of SCREENS.slice(2).filter(s => s !== '/hub/favors/')) {
                 await page.goto(B + path);

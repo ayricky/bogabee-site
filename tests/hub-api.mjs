@@ -144,8 +144,12 @@ try {
         assert.equal(body.total, (500 + 150 + 100 + 100) * 25);
         quoteId = body.id;
     });
-    await check('favors: a bot filling the hidden field is answered but not saved', async () => {
-        assert.equal((await sendQuote(request, { website: 'http://spam.example' })).status, 201);
+    await check('favors: a bot filling the hidden field gets a normal-looking answer and nothing is saved', async () => {
+        const r = await sendQuote(request, { website: 'http://spam.example' });
+        assert.equal(r.status, 201);
+        const body = await r.json();
+        assert.match(body.id, /^Q-[2-9A-Z]{6}$/);
+        assert.equal(body.total, (500 + 150 + 100 + 100) * 25);
     });
     await check('favors: only owners see requests', async () => {
         assert.equal((await get('/api/hub/favors')).status, 401);
@@ -171,11 +175,19 @@ try {
         assert.equal((await (await put('approved')).json()).quote.status, 'approved');
         assert.equal((await (await put('paid')).json()).quote.status, 'paid');
         assert.equal((await put('shipped')).status, 400);
+        assert.equal((await (await put('approved')).json()).quote.status, 'approved');
+        assert.equal((await (await put('new')).json()).quote.status, 'new');
         assert.equal((await put('paid', 'Q-NOPE00')).status, 404);
         assert.equal((await api('PUT', `/api/hub/favors/${quoteId}`, { status: 'new' }, { origin: 'https://evil.example' })).status, 403);
     });
+    await check('favors: the date is measured from the day before New Jersey\'s, for customers further west', async () => {
+        const nj = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+        const from = d => { const t = new Date(nj + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+        assert.equal((await sendQuote({ ...request, eventDate: from(12) })).status, 400);
+        assert.equal((await sendQuote({ ...request, eventDate: from(13) })).status, 201);
+    });
     await check('favors: one sender gets five requests an hour', async () => {
-        for (let i = 0; i < 4; i++) assert.equal((await sendQuote(request)).status, 201);
+        for (let i = 0; i < 3; i++) assert.equal((await sendQuote(request)).status, 201);
         assert.equal((await sendQuote(request)).status, 429);
     });
     console.log(`\n${n} checks passed`);

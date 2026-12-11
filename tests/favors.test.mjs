@@ -61,6 +61,8 @@ test('logos are checked by their bytes', async () => {
     assert.equal((await readLogo(file(Buffer.from('89504e470d0a1a0a', 'hex'), 'image/png'))).ext, 'png');
     assert.equal((await readLogo(file('%PDF-1.7', 'application/pdf'))).ext, 'pdf');
     assert.equal((await readLogo(file('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/svg+xml'))).ext, 'svg');
+    const illustrator = '<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: Adobe Illustrator 28.0.0 -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [\n\t<!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">\n]>\n<svg version="1.1" xmlns="http://www.w3.org/2000/svg"/>';
+    assert.equal((await readLogo(file(illustrator, 'image/svg+xml'))).ext, 'svg');
     await assert.rejects(readLogo(file('<html>', 'image/png')), FieldError);
     await assert.rejects(readLogo(file('GIF89a', 'image/gif')), FieldError);
 });

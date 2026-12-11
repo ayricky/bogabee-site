@@ -1,7 +1,7 @@
 // Whole pages, as HTML strings. The build renders them from content/ into dist/, and the
 // site's Functions render the same pages from the owner hub's saved content.
 import { layout, ORIGIN } from './layout.mjs';
-import { apiaryMain, journalMain, postMain, postPath } from './content.mjs';
+import { apiaryMain, journalMain, postMain, postPath, published } from './content.mjs';
 import { homeMain, homeHead } from './home.mjs';
 
 export const homePage = posts => layout({
@@ -30,7 +30,7 @@ export function postPage(p, posts, { preview = false } = {}) {
     return layout({
         title: `${p.title || 'Untitled'} | Bogabee Apiaries`,
         description: p.excerpt || 'Notes from the Bogabee Apiaries hives in Manalapan Township, NJ.',
-        path: postPath(p), active: 'journal', type: 'article', image: cover, noindex: preview,
+        path: postPath(p), active: 'journal', type: 'article', image: cover, noindex: preview, noAnalytics: preview,
         head: preview ? '' : `<script type="application/ld+json">${JSON.stringify({
             '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: p.excerpt || undefined,
             datePublished: p.date || undefined, image: cover ? ORIGIN + cover : undefined,
@@ -51,3 +51,11 @@ export const notFoundPage = () => layout({
         </div>
     </main>`,
 });
+
+/** Every public page, for search engines. The build and the hub's Functions both use it. */
+export const sitemapUrls = posts => ['/', '/apiary/', '/journal/', ...published(posts).map(postPath)];
+export const sitemap = posts => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${sitemapUrls(posts).map(u => `  <url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}
+</urlset>
+`;

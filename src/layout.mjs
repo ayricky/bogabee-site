@@ -29,6 +29,7 @@ const NAV = [
  * @param {string} [page.image]      Social image path.
  * @param {string} [page.type]       og:type.
  * @param {boolean} [page.noindex]
+ * @param {boolean} [page.noAnalytics] A draft shown only to the owner: don't count it as a visit.
  */
 export function layout(page) {
     const image = new URL(page.image || '/assets/og.jpg', ORIGIN).href;
@@ -36,8 +37,8 @@ export function layout(page) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
-    <script>/* Analytics only on the live site, so previews and local builds don't count as visits. */
-    if (/^(www\\.)?bogabeeapiaries\\.com$/.test(location.hostname)) (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${GTM}');</script>
+    ${page.noAnalytics ? '' : `<script>/* Analytics only on the live site, so previews and local builds don't count as visits. */
+    if (/^(www\\.)?bogabeeapiaries\\.com$/.test(location.hostname)) (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${GTM}');</script>`}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${esc(page.title)}</title>

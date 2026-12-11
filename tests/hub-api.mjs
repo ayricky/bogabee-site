@@ -51,7 +51,9 @@ try {
         assert.doesNotMatch(await text(await get('/journal/')), /Spring splits/);
         const pv = await get(`/hub/preview/${post.id}`, { headers: await as() });
         assert.equal(pv.status, 200);
-        assert.match(await text(pv), /Draft preview, not published/);
+        const pvHtml = await text(pv);
+        assert.match(pvHtml, /Draft preview, not published/);
+        assert.doesNotMatch(pvHtml, /googletagmanager/);
         assert.equal((await get(`/hub/preview/${post.id}`)).status, 401);
     });
     await check('publishing puts it on the Journal, the homepage and its own page', async () => {
@@ -60,6 +62,7 @@ try {
         assert.equal((await get('/journal/spring-splits/')).status, 200);
         assert.match(await text(await get('/journal/')), /Spring splits/);
         assert.match(await text(await get('/')), /Spring splits/);
+        assert.match(await text(await get('/sitemap.xml')), /<loc>https:\/\/bogabeeapiaries\.com\/journal\/spring-splits\/<\/loc>/);
     });
     await check('a renamed post keeps its old address working', async () => {
         const r = await api('PUT', '/api/hub/posts', { ...post, slug: 'Splitting hives!' }); ({ post } = await r.json());
@@ -67,6 +70,8 @@ try {
         const old = await get('/journal/spring-splits/');
         assert.equal(old.status, 301);
         assert.equal(new URL(old.headers.get('location')).pathname, '/journal/splitting-hives/');
+        assert.equal(old.headers.get('cache-control'), 'no-store');
+        assert.doesNotMatch(await text(await get('/sitemap.xml')), /spring-splits/);
     });
     await check('slugs stay unique', async () => {
         await api('PUT', '/api/hub/posts', { title: 'Honey notes', status: 'draft' });

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORIGIN } from '../src/layout.mjs';
 import { published, postPath, PHOTOS } from '../src/content.mjs';
-import { homePage, apiaryPage, journalPage, postPage, notFoundPage } from '../src/pages.mjs';
+import { homePage, apiaryPage, journalPage, postPage, notFoundPage, sitemap, sitemapUrls } from '../src/pages.mjs';
 import { hubPages } from '../src/hub.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,12 +45,8 @@ writeFileSync(join(out, '404.html'), notFoundPage());
 mkdirSync(join(out, '_seed'), { recursive: true });
 writeFileSync(join(out, '_seed/content.json'), JSON.stringify({ apiary, posts: live }));
 
-const urls = ['/', '/apiary/', '/journal/', ...live.map(postPath)];
-writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map(u => `  <url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}
-</urlset>
-`);
+const urls = sitemapUrls(posts);
+writeFileSync(join(out, 'sitemap.xml'), sitemap(posts));
 writeFileSync(join(out, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
 
 console.log(`built dist/: ${urls.length} pages, ${posts.length - live.length} unpublished posts skipped`);

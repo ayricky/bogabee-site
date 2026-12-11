@@ -84,7 +84,10 @@ export class InputError extends Error {}
  * Saves a post from the hub. Cleans every field, keeps slugs unique, remembers the old
  * slug when a published post is renamed, and dates a post the first time it's published.
  */
-export async function savePost(db, input, email, today = new Date().toISOString().slice(0, 10)) {
+/** Today in New Jersey, as YYYY-MM-DD: a post published at 9pm is dated that evening, not tomorrow (UTC). */
+export const njToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now);
+
+export async function savePost(db, input, email, today = njToday()) {
     const id = input.id ? String(input.id) : null;
     const before = id ? fromRow(await db.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first()) : null;
     if (id && !before) throw new InputError('That post no longer exists.');

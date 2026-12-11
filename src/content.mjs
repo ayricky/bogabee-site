@@ -1,6 +1,9 @@
 // Renders the editable content (the Apiary page and Journal posts in content/) to HTML.
 // Pure functions of their data, so the owner hub can reuse them to render what Danny saves.
 
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+/** Reverses esc(), for attribute text read back out of saved HTML. */
+const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITY[e]);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The site's own photos, in public/assets/img as NAME.webp and NAME-640.webp (market: NAME-1000.webp).
@@ -58,7 +61,7 @@ function upgradeImages(html, sizes = '(max-width: 760px) 100vw, 720px') {
         const name = src.replace(/^.*\//, '').replace(/(-\d+)?\.(webp|jpe?g|png)$/, '');
         if (!PHOTOS[name]) return tag.includes('loading=') ? tag : tag.replace('<img', '<img loading="lazy"');
         const altMatch = /\balt="([^"]*)"/.exec(pre + post);
-        return picture(name, { sizes, alt: altMatch ? altMatch[1] : undefined });
+        return picture(name, { sizes, alt: altMatch ? unesc(altMatch[1]) : undefined });
     });
 }
 

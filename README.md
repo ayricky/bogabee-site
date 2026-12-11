@@ -30,7 +30,9 @@ Production, bogabeeapiaries.com and www, is the Direct Upload Pages project `bog
 
 ## Journal posts
 
-Add `content/journal/<slug>.json` with `slug` (same as the file name), `status` (`published` or `draft`), `date` (`2026-10-29`), `title`, `excerpt`, `cover` and `body` (HTML). Each published post gets `/journal/<slug>/`, a card on the Journal page, and a spot on the homepage if it's one of the three newest.
+Danny writes posts in the hub (below). Once the hub has been opened, D1 holds the Journal and files in `content/journal/` are no longer read, so add posts there only before the hub's first use.
+
+A post file is `content/journal/<slug>.json` with `slug` (same as the file name), `status` (`published` or `draft`), `date` (`2026-10-29`), `title`, `excerpt`, `cover` and `body` (HTML). Each published post gets `/journal/<slug>/`, a card on the Journal page, and a spot on the homepage if it's one of the three newest.
 
 Photos are named without an extension (`sunflower`), from the list in `src/content.mjs`. Each one has `NAME.webp` and a smaller copy in `public/assets/img`.
 

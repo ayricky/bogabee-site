@@ -37,7 +37,7 @@ const PAGE_KEYS = new Set(['apiary']);
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const slugify = t => String(t || 'post').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim()
-    .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'post';
+    .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-/, '').slice(0, 60).replace(/-$/, '') || 'post';
 
 // A cover or page photo: a site photo name, or a path to an upload.
 const photo = v => {
@@ -81,8 +81,8 @@ export async function findPost(db, slug) {
 export class InputError extends Error {}
 
 /**
- * Saves a post from the hub. Cleans every field, keeps slugs unique, remembers the old
- * slug when a published post is renamed, and dates a post the first time it's published.
+ * Saves a post from the hub. Cleans every field, keeps slugs unique (old ones included), remembers
+ * the old slug when a published post is renamed, and dates a post the first time it's published.
  */
 /** Today in New Jersey, as YYYY-MM-DD: a post published at 9pm is dated that evening, not tomorrow (UTC). */
 export const njToday = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now);
@@ -97,10 +97,11 @@ export async function savePost(db, input, email, today = njToday()) {
     let date = input.date && ISO_DAY.test(input.date) ? input.date : before?.date ?? null;
     if (status === 'published' && !date) date = today;
 
-    const base = slugify(input.slug || title);
+    // A post keeps the slug it has; only a new one has to be free.
+    const base = before && input.slug === before.slug ? before.slug : slugify(input.slug || title);
     let slug = base;
-    for (let n = 2; ; n++) {
-        const clash = await db.prepare('SELECT id FROM posts WHERE slug = ? AND id != ?').bind(slug, id ?? '').first();
+    for (let n = 2; slug !== before?.slug; n++) {
+        const clash = await db.prepare('SELECT id FROM posts WHERE id != ?2 AND (slug = ?1 OR EXISTS (SELECT 1 FROM json_each(posts.aliases) WHERE value = ?1))').bind(slug, id ?? '').first();
         if (!clash) break;
         slug = `${base}-${n}`;
     }

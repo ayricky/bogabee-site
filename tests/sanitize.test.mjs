@@ -24,6 +24,13 @@ test('only safe link and image addresses survive', () => {
     assert.equal(sanitize('<img src="data:image/png;base64,AAA">'), '');
 });
 
+test('spaces inside an address are kept, except in a phone number', () => {
+    assert.equal(sanitize('<a href=" /files/My List.pdf ">x</a>'), '<a href="/files/My%20List.pdf">x</a>');
+    assert.equal(sanitize('<a href="mailto:a@b.c?subject=Hi there">x</a>'), '<a href="mailto:a@b.c?subject=Hi%20there">x</a>');
+    assert.equal(sanitize('<a href="tel:(732) 555 0142">x</a>'), '<a href="tel:(732)5550142">x</a>');
+    for (const bad of ['java script:alert(1)', ' javascript:alert(1)', '/\t/evil.example', ' //evil.example']) assert.equal(sanitize(`<a href="${bad}">x</a>`), 'x', bad);
+});
+
 test('text and attributes come out escaped', () => {
     assert.equal(sanitize('<p>1 < 2 & 3 > 2</p>'), '<p>1 &lt; 2 &amp; 3 &gt; 2</p>');
     assert.equal(sanitize('<img src="/a.jpg" alt="x&quot; onerror=&quot;alert(1)">'), '<img src="/a.jpg" alt="x&quot; onerror=&quot;alert(1)">');

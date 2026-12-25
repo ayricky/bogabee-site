@@ -20,7 +20,9 @@ const escAttr = s => escText(s).replace(/"/g, '&quot;');
 
 // Links may go to web pages, email, phone, or a path on this site. Images: this site, or https.
 function safeUrl(raw, { image = false } = {}) {
-    const url = decode(raw).replace(/[\u0000- \u007f]/g, '');
+    let url = decode(raw).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    // A space is part of an address, except in a phone number.
+    url = url.replace(/ /g, /^tel:/i.test(url) ? '' : '%20');
     if (/^\/(?![\/\\])/.test(url)) return url;
     if (image) return /^https:\/\//i.test(url) ? url : null;
     if (/^(https?:|mailto:|tel:)/i.test(url)) return url;

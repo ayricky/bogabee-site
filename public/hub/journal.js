@@ -6,7 +6,7 @@
     const FIELDS = ['title', 'slug', 'excerpt', 'cover', 'coverAlt', 'body'];
     // Same rule as the server (server/store.js), so the address shown is the one it will save.
     const slugify = t => String(t || 'post').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim()
-        .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'post';
+        .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-/, '').slice(0, 60).replace(/-$/, '') || 'post';
     // The posts the site started with, until Danny edits them.
     const starter = p => !!p && p.updatedBy === 'seed';
 

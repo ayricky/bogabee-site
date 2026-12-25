@@ -78,6 +78,15 @@ try {
         const r = await api('PUT', '/api/hub/posts', { title: 'Honey notes', status: 'draft' });
         assert.equal((await r.json()).post.slug, 'honey-notes-2');
     });
+    await check('a renamed post\'s old address is not given to another post', async () => {
+        const save = async p => (await (await api('PUT', '/api/hub/posts', p)).json()).post;
+        const first = await save({ title: 'Harvest time', status: 'published' });
+        await save({ ...first, slug: 'harvest-2026' });
+        const second = await save({ title: 'Harvest time', status: 'draft' });
+        assert.equal(second.slug, 'harvest-time-2');
+        assert.equal((await get('/journal/harvest-time/')).status, 301);
+        assert.equal((await save({ ...second, excerpt: 'Edited.' })).slug, 'harvest-time-2');
+    });
     await check('a post needs a title', async () => {
         const r = await api('PUT', '/api/hub/posts', { title: '  ' });
         assert.equal(r.status, 400); assert.match((await r.json()).error, /title/);

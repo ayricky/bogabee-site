@@ -104,6 +104,40 @@ try {
         assert.match(await text(await get('/apiary/')), /Our hives today\./);
         assert.equal((await api('PUT', '/api/hub/pages/nope', page)).status, 400);
     });
+    await check('a save from an older copy is refused, unless it is the same save again', async () => {
+        const put = (path, body) => api('PUT', path, body);
+        const { post: opened } = await (await put('/api/hub/posts', { title: 'Two tabs', body: '<p>v1</p>' })).json();
+        const publish = { ...opened, body: '<p>v2</p>', status: 'published' };
+        const { post: live } = await (await put('/api/hub/posts', publish)).json();
+        const r = await put('/api/hub/posts', { ...opened, excerpt: 'old tab' });
+        assert.equal(r.status, 409); assert.match((await r.json()).error, /reload the page/);
+        assert.equal((await get('/journal/two-tabs/')).status, 200);
+        const again = await put('/api/hub/posts', publish);
+        assert.equal(again.status, 200); assert.deepEqual((await again.json()).post, live);
+        assert.equal((await put('/api/hub/posts', { ...live, excerpt: 'newest' })).status, 200);
+
+        const { page } = await (await put('/api/hub/pages/apiary', { ...seeded.pages.apiary, updated: undefined })).json();
+        const edit = { ...page, intro: 'From the phone.' };
+        assert.equal((await put('/api/hub/pages/apiary', edit)).status, 200);
+        assert.equal((await put('/api/hub/pages/apiary', { ...page, eyebrow: 'old tab' })).status, 409);
+        const same = await put('/api/hub/pages/apiary', edit);
+        assert.equal(same.status, 200); assert.equal((await same.json()).page.intro, 'From the phone.');
+    });
+    await check('a tab whose answer got lost can save again, but an older tab still can\'t', async () => {
+        const { post } = await (await api('PUT', '/api/hub/posts', { title: 'Lost answer', body: '<p>v1</p>', from: 'a:1' })).json();
+        const { page } = await (await api('PUT', '/api/hub/pages/apiary', { ...seeded.pages.apiary, updated: undefined, from: 'a:2' })).json();
+        for (const [path, copy, field] of [['/api/hub/posts', post, 'excerpt'], ['/api/hub/pages/apiary', page, 'intro']]) {
+            // Every save here starts from the first copy, as if no answer had arrived since.
+            const save = async (from, text) => (await api('PUT', path, { ...copy, [field]: text, from })).status;
+            assert.equal(await save('a:3', 'one'), 200);
+            assert.equal(await save('a:4', 'one two'), 200);
+            assert.equal(await save('a:3', 'one'), 409, 'an earlier save arriving late');
+            assert.equal(await save('b:1', 'other tab'), 409);
+            assert.equal(await save(undefined, 'no tab'), 409);
+            const now = await (await get('/api/hub/content', { headers: await as() })).json();
+            assert.equal((path.endsWith('posts') ? now.posts.find(p => p.id === post.id) : now.pages.apiary)[field], 'one two');
+        }
+    });
     await check('photo uploads accept real images only', async () => {
         const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000100e221bc330000000049454e44ae426082', 'hex');
         const ok = new FormData(); ok.append('file', new Blob([png], { type: 'image/png' }), 'dot.png');

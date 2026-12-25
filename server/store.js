@@ -30,6 +30,12 @@ let ready = false;
 export async function ensureSchema(db) {
     if (ready) return;
     await db.batch(SCHEMA.map(sql => db.prepare(sql)));
+    // Which browser tab saved last, and the number of that save in the tab: "k3x9:4". Added here, not in
+    // the tables above, so tables made before this column existed get it too.
+    for (const table of ['posts', 'pages']) {
+        await db.prepare(`ALTER TABLE ${table} ADD COLUMN saved_from TEXT NOT NULL DEFAULT ''`).run()
+            .catch(err => { if (!/duplicate column/i.test(String(err && err.message))) throw err; });
+    }
     ready = true;
 }
 
@@ -51,7 +57,7 @@ const photo = v => {
 const fromRow = r => r && ({
     id: r.id, slug: r.slug, status: r.status, date: r.date, title: r.title, excerpt: r.excerpt,
     cover: r.cover, coverAlt: r.cover_alt, body: r.body, aliases: JSON.parse(r.aliases || '[]'),
-    created: r.created_at, updated: r.updated_at, updatedBy: r.updated_by,
+    created: r.created_at, updated: r.updated_at, updatedBy: r.updated_by, savedFrom: r.saved_from,
 });
 
 export async function hasContent(db) {
@@ -79,6 +85,17 @@ export async function findPost(db, slug) {
 }
 
 export class InputError extends Error {}
+
+/** A save made from a copy older than the stored one: another tab or device saved in between. */
+export class StaleError extends Error {
+    constructor() { super('This was changed in another tab or on another device. Copy anything you want to keep, then reload the page.'); }
+}
+// A tab whose last answer got lost still has the older copy, but what is stored is its own earlier save.
+const savedFrom = input => String(input.from ?? '').slice(0, 60);
+const sameTab = (from, stored) => {
+    const [tab, n] = from.split(':'), [lastTab, lastN] = stored.split(':');
+    return tab !== '' && tab === lastTab && Number(n) > Number(lastN);
+};
 
 /**
  * Saves a post from the hub. Cleans every field, keeps slugs unique (old ones included), remembers
@@ -114,11 +131,20 @@ export async function savePost(db, input, email, today = njToday()) {
         excerpt: plain(input.excerpt, 300), cover: photo(input.cover), cover_alt: plain(input.coverAlt, 200),
         body: sanitize(input.body), aliases: JSON.stringify([...aliases]),
     };
-    const now = Date.now();
-    await db.prepare(`INSERT INTO posts (id, slug, status, date, title, excerpt, cover, cover_alt, body, aliases, created_at, updated_at, updated_by)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)
-        ON CONFLICT (id) DO UPDATE SET slug = ?2, status = ?3, date = ?4, title = ?5, excerpt = ?6, cover = ?7, cover_alt = ?8, body = ?9, aliases = ?10, updated_at = ?11, updated_by = ?12`)
-        .bind(row.id, row.slug, row.status, row.date, row.title, row.excerpt, row.cover, row.cover_alt, row.body, row.aliases, now, email).run();
+    const from = savedFrom(input);
+    // Saving the same thing twice is fine, and so is a tab saving over its own last save.
+    if (before && input.updated && input.updated !== before.updated && !sameTab(from, before.savedFrom)) {
+        const same = { ...before, cover_alt: before.coverAlt, aliases: JSON.stringify(before.aliases) };
+        if (Object.keys(row).every(k => row[k] === same[k])) return before;
+        throw new StaleError();
+    }
+    // Always later than the stored copy, so every save can be told apart.
+    const now = Math.max(Date.now(), (before?.updated ?? 0) + 1);
+    const { meta } = await db.prepare(`INSERT INTO posts (id, slug, status, date, title, excerpt, cover, cover_alt, body, aliases, created_at, updated_at, updated_by, saved_from)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?14)
+        ON CONFLICT (id) DO UPDATE SET slug = ?2, status = ?3, date = ?4, title = ?5, excerpt = ?6, cover = ?7, cover_alt = ?8, body = ?9, aliases = ?10, updated_at = ?11, updated_by = ?12, saved_from = ?14 WHERE posts.updated_at = ?13`)
+        .bind(row.id, row.slug, row.status, row.date, row.title, row.excerpt, row.cover, row.cover_alt, row.body, row.aliases, now, email, before?.updated ?? 0, from).run();
+    if (!meta.changes) throw new StaleError();
     return fromRow(await db.prepare('SELECT * FROM posts WHERE id = ?').bind(row.id).first());
 }
 
@@ -151,9 +177,17 @@ export function cleanPage(input) {
 
 export async function savePage(db, key, input, email) {
     if (!PAGE_KEYS.has(key)) throw new InputError('There is no page by that name.');
-    const data = cleanPage(input);
-    await db.prepare('INSERT INTO pages (key, data, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (key) DO UPDATE SET data = ?2, updated_at = ?3, updated_by = ?4')
-        .bind(key, JSON.stringify(data), Date.now(), email).run();
+    const data = JSON.stringify(cleanPage(input));
+    const before = await db.prepare('SELECT data, updated_at, saved_from FROM pages WHERE key = ?').bind(key).first();
+    const from = savedFrom(input);
+    if (before && input.updated && input.updated !== before.updated_at && !sameTab(from, before.saved_from)) {
+        if (before.data === data) return getPage(db, key);
+        throw new StaleError();
+    }
+    const now = Math.max(Date.now(), (before?.updated_at ?? 0) + 1);
+    const { meta } = await db.prepare('INSERT INTO pages (key, data, updated_at, updated_by, saved_from) VALUES (?1, ?2, ?3, ?4, ?6) ON CONFLICT (key) DO UPDATE SET data = ?2, updated_at = ?3, updated_by = ?4, saved_from = ?6 WHERE pages.updated_at = ?5')
+        .bind(key, data, now, email, before?.updated_at ?? 0, from).run();
+    if (!meta.changes) throw new StaleError();
     return getPage(db, key);
 }
 

@@ -127,7 +127,7 @@
         const sent = { ...from };
         busy = true; renderState();
         try {
-            const { post } = await Hub.api('PUT', 'posts', { ...sent, status, slug: sent.slug || slugify(sent.title) });
+            const { post } = await Hub.api('PUT', 'posts', { ...sent, status, slug: sent.slug || slugify(sent.title), from: Hub.savedFrom() });
             posts = [post, ...posts.filter(p => p.id !== post.id)];
             busy = false;
             // Another post may be open by now.

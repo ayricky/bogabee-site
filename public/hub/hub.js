@@ -43,6 +43,10 @@
         if (res.status === 401) throw new Error('You were signed out. Reload the page to sign in again.');
         throw new Error((data && data.error) || `Something went wrong (${res.status}). Try again.`);
     }
+    // Names this tab and numbers its saves, so the server can tell a retry from another tab's older copy.
+    const tab = crypto.randomUUID();
+    let saves = 0;
+    const savedFrom = () => `${tab}:${++saves}`;
     // Site photos the picker offers, written by the build (/hub/photos.js) from the list the pages use.
     const photos = () => window.HUB_PHOTOS || {};
     // A small preview of a photo: the site's own smaller copy, or an upload as it is.
@@ -184,7 +188,7 @@
         d.querySelector('.more-list a').focus();
     }
 
-    window.Hub = { esc, when, dayText, toast, dialog, confirm, guard, api, get PHOTOS() { return photos(); }, thumb, photoUrl };
+    window.Hub = { esc, when, dayText, toast, dialog, confirm, guard, api, savedFrom, get PHOTOS() { return photos(); }, thumb, photoUrl };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildNav); else buildNav();
 })();

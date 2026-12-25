@@ -440,6 +440,72 @@ try {
     await check('no console errors in those', async () => assert.deepEqual(errors, []));
     await ctx.close();
 
+    // ---------- Public pages ----------
+    await check('going back to the favors form shows the price of what is chosen', async () => {
+        const p = await (await browser.newContext()).newPage();
+        await p.goto(B + '/favors/');
+        await p.locator('label.choice', { hasText: 'Classic jar' }).click();
+        await p.locator('label.choice', { hasText: 'Custom label' }).click();
+        await p.click('.quick button[data-qty="50"]');
+        await p.setInputFiles('#logo', { name: 'monogram.png', mimeType: 'image/png', buffer: PNG });
+        const total = await p.textContent('#total');
+        await p.goto(B + '/apiary/');
+        await p.goBack();
+        assert.equal(await p.locator('[name=jar][value=classic]').isChecked(), true);
+        assert.deepEqual([await p.textContent('#total'), await p.locator('#label-details').isVisible()], [total, true]);
+        assert.equal(await p.textContent('#logo-name'), await p.evaluate(() => document.getElementById('logo').files[0]?.name || 'Choose a file'));
+        await p.context().close();
+    });
+
+    await check('the price bar never covers the field in use', async () => {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 720, height: 450 }]) {
+            const p = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
+            await p.goto(B + '/favors/');
+            await p.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+            await p.locator('[name=jar]:checked').focus();
+            const covered = [];
+            for (let id = ''; id !== 'phone';) {
+                await p.keyboard.press('Tab');
+                await p.waitForTimeout(30);
+                const at = await p.evaluate(() => {
+                    const el = document.activeElement, box = (el.type === 'file' ? el.nextElementSibling : el).getBoundingClientRect();
+                    // A tall text box only has to show the line being written.
+                    return { id: el.id || el.name || el.textContent, over: Math.round(Math.min(box.bottom, box.top + 40) - document.getElementById('summary').getBoundingClientRect().top) };
+                });
+                id = at.id;
+                if (at.over > 0) covered.push(at);
+            }
+            assert.deepEqual(covered, [], `${viewport.width}x${viewport.height}`);
+            await p.context().close();
+        }
+    });
+
+    await check('a long web address in a post doesn\'t widen the page', async () => {
+        const ctx = await browser.newContext({ viewport: { width: 320, height: 640 } });
+        const headers = { 'cf-access-jwt-assertion': await site.token(), origin: B };
+        const url = 'https://www.instagram.com/p/' + 'DSkq3x7jUeZ'.repeat(8);
+        await ctx.request.put(`${B}/api/hub/posts`, { headers, data: { title: 'Long address', status: 'published', body: `<p><a href="${url}">${url}</a></p>` } });
+        const p = await ctx.newPage();
+        await p.goto(B + '/journal/long-address/');
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await ctx.close();
+    });
+
+    await check('with reduced motion the bee is drawn once, and again on resize', async () => {
+        const p = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage();
+        await p.addInitScript(() => { window.frames60 = 0; const raf = requestAnimationFrame; window.requestAnimationFrame = f => { window.frames60++; return raf(f); }; });
+        await p.goto(B + '/journal/');
+        await p.locator('.b2.landed').waitFor();
+        const at = () => p.evaluate(() => document.querySelector('.b2').style.transform);
+        await p.waitForTimeout(300);
+        const [frames, was] = [await p.evaluate(() => window.frames60), await at()];
+        await p.waitForTimeout(500);
+        assert.equal(await p.evaluate(() => window.frames60), frames);
+        await p.setViewportSize({ width: 700, height: 600 });
+        await p.waitForFunction(t => document.querySelector('.b2').style.transform !== t, was);
+        await p.context().close();
+    });
+
     await check('signed-out visitors get no hub', async () => {
         const ctx = await browser.newContext();
         const res = await (await ctx.newPage()).goto(B + '/hub/');

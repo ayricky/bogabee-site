@@ -166,6 +166,9 @@
     .choice-grid.addons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
+    /* Room for the bar below, so a focused field never ends up behind it. */
+    html { scroll-padding-bottom: 170px; }
+    .upload input[type="file"] { scroll-margin-bottom: 80px; }
     .favors { padding-top: 108px; padding-bottom: 200px; }
     .favors-grid { grid-template-columns: 1fr; }
     /* The summary becomes a bar pinned to the bottom of the screen. */

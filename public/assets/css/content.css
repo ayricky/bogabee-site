@@ -1,6 +1,6 @@
 /* Rich-text bodies (Journal posts, Apiary sections) and the post cards. Load after brand.css. */
 
-.prose { font-size: 18px; line-height: 1.7; color: var(--ink); }
+.prose { font-size: 18px; line-height: 1.7; color: var(--ink); overflow-wrap: anywhere; }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
 .prose p { margin: 0 0 1.1em; max-width: 68ch; }

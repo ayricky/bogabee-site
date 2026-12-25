@@ -320,6 +320,47 @@ try {
         assert.equal((await stored(b.id)).title, 'Staying');
     });
 
+    await check('a save from an old tab is refused and the form stays filled', async () => {
+        const { id } = await put({ title: 'Two tabs', body: '<p>v1</p>' });
+        await open(`/hub/?post=${id}`);
+        await put({ ...(await stored(id)), body: '<p>v2</p>', status: 'published' });
+        await page.fill('#excerpt', 'typed here');
+        await page.click('#save-draft');
+        await toast(page).getByText('This was changed in another tab').waitFor();
+        assert.deepEqual([await page.inputValue('#excerpt'), await page.textContent('#state')], ['typed here', 'Unsaved changes']);
+        assert.deepEqual([(await stored(id)).status, (await stored(id)).body], ['published', '<p>v2</p>']);
+
+        await open('/hub/apiary/');
+        const { pages } = await apiContent(page, jwt);
+        await page.request.put(`${B}/api/hub/pages/apiary`, { headers: { 'cf-access-jwt-assertion': jwt, origin: B }, data: { ...pages.apiary, intro: 'From the phone.' } });
+        await page.fill('[data-key="eyebrow"]', 'typed here');
+        await page.click('#save');
+        await toast(page).getByText('This was changed in another tab').waitFor();
+        assert.equal(await page.inputValue('[data-key="eyebrow"]'), 'typed here');
+        assert.equal((await apiContent(page, jwt)).pages.apiary.intro, 'From the phone.');
+        errors.splice(0, errors.length, ...errors.filter(e => !/status of 409/.test(e)));
+    });
+
+    await check('after a save whose answer got lost, the same tab can save again', async () => {
+        // The save reaches the server; the answer never comes back.
+        const lose = async r => { await r.fetch({ headers: { ...r.request().headers(), 'cf-access-jwt-assertion': jwt } }); await r.abort(); };
+        const { id } = await put({ title: 'Lost answer', body: '<p>v1</p>' });
+        for (const [path, field, button, api, done] of [[`/hub/?post=${id}`, '#excerpt', '#save-draft', '**/api/hub/posts', 'Draft saved'], ['/hub/apiary/', '[data-key="intro"]', '#save', '**/api/hub/pages/apiary', 'Apiary page published']]) {
+            await open(path);
+            await page.route(api, lose);
+            await page.fill(field, 'One.');
+            await page.click(button);
+            await toast(page).getByText('Could not reach the site.').waitFor();
+            await page.unroute(api, lose);
+            await page.fill(field, 'One. Two.');
+            await page.click(button);
+            await toast(page).getByText(done).waitFor();
+        }
+        const { pages } = await apiContent(page, jwt);
+        assert.deepEqual([(await stored(id)).excerpt, pages.apiary.intro], ['One. Two.', 'One. Two.']);
+        errors.splice(0, errors.length, ...errors.filter(e => !/ERR_FAILED/.test(e)));
+    });
+
     await check('undoing an unpublish brings back that post as it was', async () => {
         const a = await put({ title: 'Was live', excerpt: 'First', status: 'published' }), b = await put({ title: 'Not ready' });
         await open(`/hub/?post=${a.id}`);

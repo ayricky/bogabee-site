@@ -173,7 +173,7 @@
         const sent = json();
         busy = true; renderState();
         try {
-            const { page } = await Hub.api('PUT', 'pages/apiary', strip(data));
+            const { page } = await Hub.api('PUT', 'pages/apiary', { ...strip(data), updated: stored?.updated, from: Hub.savedFrom() });
             busy = false;
             // Anything typed since stays, as unsaved changes.
             if (json() === sent) load(page);

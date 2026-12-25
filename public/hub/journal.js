@@ -6,7 +6,7 @@
     const FIELDS = ['title', 'slug', 'excerpt', 'cover', 'coverAlt', 'body'];
     // Same rule as the server (server/store.js), so the address shown is the one it will save.
     const slugify = t => String(t || 'post').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim()
-        .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'post';
+        .replace(/[\s_]+/g, '-').replace(/-+/g, '-').replace(/^-/, '').slice(0, 60).replace(/-$/, '') || 'post';
     // The posts the site started with, until Danny edits them.
     const starter = p => !!p && p.updatedBy === 'seed';
 
@@ -63,23 +63,29 @@
     const phoneBar = E.dirtyBar(['save-draft', 'publish']);
     function changed() { renderState(); renderList(); }
 
-    function load(post) {
+    // Opens a post. After a save, `base` is the copy the form was last in step with: anything
+    // typed since then stays, as unsaved changes.
+    function load(post, base = null) {
+        const typed = base ? FIELDS.filter(k => (draft[k] || '') !== (base[k] || '') && (k !== 'slug' || slugTouched)) : [];
+        const kept = Object.fromEntries(typed.map(k => [k, draft[k]]));
         saved = post ? { ...post } : null;
-        draft = { ...(post || blank()) };
+        draft = { ...(post || blank()), ...kept };
         slugTouched = !!post;
-        slugUnlocked = false;
+        slugUnlocked = 'slug' in kept;
         $('title').value = draft.title;
         fitTitle();
         $('slug').value = draft.slug;
         $('excerpt').value = draft.excerpt || '';
         $('cover-alt').value = draft.coverAlt || '';
         cover.value = draft.cover;
-        body.value = draft.body;
+        if (!base) body.open(draft.body);
+        else if (body.value !== draft.body) body.value = draft.body;
         renderState();
         renderList();
     }
     function showEmpty() {
         saved = null; draft = null;
+        body.open('');
         renderState();
         renderList();
     }
@@ -100,23 +106,34 @@
                 <span><b>${esc(title)}</b><small>${sub}${starter(p) ? ' · <span class="tag gold">Starter copy</span>' : ''}</small></span></button></li>`;
         });
         if (draft && !saved) rows.unshift(`<li><button type="button" aria-current="true"><span class="pt"></span><span><b>${esc(draft.title || 'New post')}</b><small><span class="tag gold">Not saved</span></small></span></button></li>`);
+        // Redrawing drops the focused button, so focus goes to its replacement.
+        const at = $('posts').contains(document.activeElement) && document.activeElement.dataset.id;
         $('posts').innerHTML = rows.join('') || '<li class="empty">No posts here yet.</li>';
+        if (at) $('posts').querySelector(`[data-id="${at}"]`)?.focus({ preventScroll: true });
     }
 
-    async function leaveOk() {
-        if (!isDirty()) return true;
-        return Hub.confirm({ title: 'Discard your changes?', body: 'This post has edits that are not saved.', ok: 'Discard', danger: true });
-    }
+    const leaveOk = Hub.guard(isDirty, 'This post has edits that are not saved.');
 
-    // Saves the open post with the given status. The server cleans it and has the final say on
-    // its address; errors (like a missing title) come back as a message to show.
-    async function save(status, message) {
+    // Changes reach the server one at a time. `busy` disables the buttons meanwhile; the toast's
+    // Undo has no button to disable, so it waits its turn and then uses the newest copy.
+    let turn = Promise.resolve();
+    const inTurn = job => (turn = turn.then(job, job));
+    const save = (status, message, from = draft) => inTurn(() => send(status, message, from));
+
+    // Saves a post with the given status: the open one, unless `from` is another copy. The server
+    // cleans it and has the final say on its address; errors (like a missing title) come back as
+    // a message to show.
+    async function send(status, message, from) {
+        const sent = { ...from };
         busy = true; renderState();
         try {
-            const { post } = await Hub.api('PUT', 'posts', { ...(saved || {}), ...draft, status, slug: draft.slug || slugify(draft.title) });
+            const { post } = await Hub.api('PUT', 'posts', { ...sent, status, slug: sent.slug || slugify(sent.title) });
             posts = [post, ...posts.filter(p => p.id !== post.id)];
             busy = false;
-            load(post);
+            // Another post may be open by now.
+            if (draft === from) load(post, sent);
+            else if (saved && saved.id === post.id) load(post, saved);
+            else changed();
             if (message) Hub.toast(message);
             return post;
         } catch (e) {
@@ -166,27 +183,30 @@
     $('unpublish').addEventListener('click', async () => {
         const ok = await Hub.confirm({ title: 'Take this post off the journal?', body: 'It becomes a draft. Its address stops working until you publish it again.', ok: 'Unpublish', danger: true });
         if (!ok) return;
-        const out = await save('draft', '');
-        if (out) Hub.toast('Post unpublished', { undo: () => save('published', 'Post published again') });
+        // The stored copy, so edits not saved yet stay in the form and Undo can't publish them.
+        const out = await save('draft', '', saved);
+        if (out) Hub.toast('Post unpublished', { undo: () => inTurn(() => send('published', 'Post published again', byId(out.id) || out)) });
     });
     $('preview').addEventListener('click', preview);
     $('delete').addEventListener('click', async () => {
         if (!saved) return;
-        const ok = await Hub.confirm({ title: 'Delete this post?', body: `"${saved.title}" will be removed from the journal. This can't be undone.`, ok: 'Delete', danger: true });
-        if (!ok) return;
+        const { id, title } = saved;
+        const ok = await Hub.confirm({ title: 'Delete this post?', body: `"${title}" will be removed from the journal. This can't be undone.`, ok: 'Delete', danger: true });
+        if (ok) inTurn(() => remove(id));
+    });
+    async function remove(id) {
         busy = true; renderState();
         try {
-            await Hub.api('DELETE', `posts/${encodeURIComponent(saved.id)}`);
-            posts = posts.filter(p => p.id !== saved.id);
+            await Hub.api('DELETE', `posts/${encodeURIComponent(id)}`);
+            posts = posts.filter(p => p.id !== id);
             busy = false;
-            showEmpty();
-            $('list-title').focus();
+            if (saved && saved.id === id) { showEmpty(); $('list-title').focus(); } else changed();
             Hub.toast('Post deleted');
         } catch (e) {
             busy = false; renderState();
             Hub.toast(e.message, { error: true });
         }
-    });
+    }
     $('new-post').addEventListener('click', async () => {
         if (!(await leaveOk())) return;
         load(null);
@@ -205,7 +225,6 @@
         renderList();
     }));
     $('search').addEventListener('input', () => { query = $('search').value.trim(); renderList(); });
-    addEventListener('beforeunload', e => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
     renderState();
     (async () => {

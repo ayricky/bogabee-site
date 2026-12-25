@@ -29,7 +29,8 @@
     // ---------- API ----------
     // Every call goes to /api/hub/. A failed one throws an Error carrying the server's message.
     async function api(method, path, body) {
-        const opts = { method, headers: {}, credentials: 'same-origin' };
+        // With this header Cloudflare Access answers 401 when the session has ended, not a redirect fetch can't follow.
+        const opts = { method, headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' };
         if (body instanceof FormData) opts.body = body;
         else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }
         let res;
@@ -68,6 +69,7 @@
 
     // ---------- Dialogs ----------
     // A modal form. done(value) runs once: as soon as a button submits it, or with '' on Escape.
+    // A type="button" with a value closes it without checking the fields, and isn't what Enter presses.
     function dialog(inner, done, cls = '') {
         const d = document.createElement('dialog');
         d.className = 'hub-dialog ' + cls;
@@ -82,6 +84,10 @@
             finish(v);
             d.close(v);
         });
+        d.addEventListener('click', e => {
+            const b = e.target.closest('button[type="button"][value]');
+            if (b) { finish(b.value); d.close(b.value); }
+        });
         d.addEventListener('close', () => { finish(d.returnValue || ''); setTimeout(() => d.remove(), 0); });
         return d;
     }
@@ -93,6 +99,24 @@
             d.showModal();
             d.querySelector('[value="no"]').focus();
         });
+    }
+
+    // Asks before unsaved edits are lost. iPhones never fire beforeunload, so the hub's own links ask
+    // here. Returns the question, for a screen to ask before it opens something else.
+    function guard(dirty, body) {
+        let leaving = false;
+        const ok = async () => !dirty() || confirm({ title: 'Discard your changes?', body, ok: 'Discard', danger: true });
+        addEventListener('beforeunload', e => {
+            if (leaving) { leaving = false; return; }
+            if (dirty()) { e.preventDefault(); e.returnValue = ''; }
+        });
+        document.addEventListener('click', async e => {
+            const a = e.target.closest('a[href]:not([target])');
+            if (!a || a.closest('[contenteditable]') || e.ctrlKey || e.metaKey || e.shiftKey || !dirty()) return;
+            e.preventDefault();
+            if (await ok()) { leaving = true; location.assign(a.href); }
+        });
+        return ok;
     }
 
     // ---------- Navigation ----------
@@ -160,7 +184,7 @@
         d.querySelector('.more-list a').focus();
     }
 
-    window.Hub = { esc, when, dayText, toast, dialog, confirm, api, get PHOTOS() { return photos(); }, thumb, photoUrl };
+    window.Hub = { esc, when, dayText, toast, dialog, confirm, guard, api, get PHOTOS() { return photos(); }, thumb, photoUrl };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildNav); else buildNav();
 })();

@@ -43,6 +43,8 @@ const sorted = list => list.slice().sort((a, b) => (RANK[a.status] - RANK[b.stat
 
 function render({ focusDetail = false } = {}) {
     const count = s => quotes.filter(q => q.status === s).length;
+    // Redrawing drops the focused button, so focus goes to its replacement.
+    const at = document.activeElement, focused = at.closest('#chips') ? `[data-filter="${at.dataset.filter}"]` : at.closest('#quotes') ? `[data-id="${at.dataset.id}"]` : '';
     $('chips').innerHTML = FILTERS.map(f => `<button class="chip" type="button" data-filter="${f}" aria-pressed="${f === filter}">${f === 'all' ? 'All' : STATUS[f].label}<span>${f === 'all' ? quotes.length : count(f)}</span></button>`).join('');
     const shown = sorted(quotes.filter(q => filter === 'all' || q.status === filter));
     if (!selected || !quotes.some(q => q.id === selected)) selected = shown[0]?.id || null;
@@ -54,6 +56,7 @@ function render({ focusDetail = false } = {}) {
         </button></li>`).join('');
     $('empty').hidden = shown.length > 0;
     $('empty').textContent = quotes.length ? `No ${filter === 'all' ? '' : STATUS[filter].label.toLowerCase() + ' '}requests.` : 'No requests yet. They show up here when someone sends one from the favors page.';
+    if (focused) document.querySelector(focused)?.focus({ preventScroll: true });
     renderDetail(quotes.find(q => q.id === selected), focusDetail);
 }
 
@@ -89,7 +92,7 @@ function renderDetail(q, focus) {
             </div>
             <div class="acts">${ACTIONS[q.status].map(([to, text, primary]) => `<button type="button" class="btn ${primary ? '' : 'btn-quiet'}" data-to="${to}">${text}</button>`).join('')}</div>
         </div>`;
-    if (focus) $('detail-title').focus();
+    if (focus) $('detail-title').focus({ preventScroll: true });
 }
 
 async function move(q, to, { undoable = true } = {}) {
@@ -98,7 +101,7 @@ async function move(q, to, { undoable = true } = {}) {
     try {
         const { quote } = await api('PUT', `favors/${encodeURIComponent(q.id)}`, { status: to });
         quotes = quotes.map(x => (x.id === quote.id ? quote : x));
-        render();
+        render({ focusDetail: !undoable || $('detail').contains(document.activeElement) });
         toast(`${DONE[to]}: ${q.name}`, undoable ? { undo: () => move(quote, from, { undoable: false }) } : {});
     } catch (err) {
         toast(err.message, { error: true });

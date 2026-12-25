@@ -54,11 +54,12 @@ export function card(p, size = '', level = 'h3') {
             </article>`;
 }
 
-// Site photos inside a body become WebP with a srcset. Bodies come from content/ (or, later, the
-// hub's sanitizer), so they are trusted HTML here.
+// Site photos inside a body become WebP with a srcset; a photo on another site stays as it is.
+// Bodies come from content/ (or, later, the hub's sanitizer), so they are trusted HTML here.
 function upgradeImages(html, sizes = '(max-width: 760px) 100vw, 720px') {
     return html.replace(/<img\b([^>]*?)\bsrc="([^"]+)"([^>]*)>/g, (tag, pre, src, post) => {
-        const name = src.replace(/^.*\//, '').replace(/(-\d+)?\.(webp|jpe?g|png)$/, '');
+        const own = src.replace(/^https:\/\/(www\.)?bogabeeapiaries\.com(?=\/)/, '');
+        const name = /^https?:/i.test(own) ? '' : own.replace(/^.*\//, '').replace(/(-\d+)?\.(webp|jpe?g|png)$/, '');
         if (!PHOTOS[name]) return tag.includes('loading=') ? tag : tag.replace('<img', '<img loading="lazy"');
         const altMatch = /\balt="([^"]*)"/.exec(pre + post);
         return picture(name, { sizes, alt: altMatch ? unesc(altMatch[1]) : undefined });

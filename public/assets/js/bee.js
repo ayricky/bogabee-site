@@ -246,7 +246,7 @@
         const bees = [createBee(o.skin, E)];
         if (o.pair) bees.push(createBee(o.skin, E));
         const settle = () => bees.forEach((b, i) => { b.x = b.px = rest.x - i * 34; b.y = b.py = rest.y; });
-        const onResize = () => { rest = spotNear(innerWidth - 64, innerHeight - 120, -1, 30); settle(); };
+        const onResize = () => { rest = spotNear(innerWidth - 64, innerHeight - 120, -1, 30); settle(); if (!raf) raf = requestAnimationFrame(step); };
         if (still) {
             settle();
             bees.forEach(b => { b.lift = 0; b.angle = (-Math.PI / 2 - .3) * 180 / Math.PI + 90; });
@@ -578,6 +578,8 @@
             then = now;
             while (acc >= TICK) { acc -= TICK; const at = now - acc; tick(at, at / 1000); }
             draw(acc / TICK, now / 1000);
+            // A bee sitting still is drawn once, then again when the window changes size.
+            if (still) { raf = 0; return; }
             raf = requestAnimationFrame(step);
         }
         raf = requestAnimationFrame(step);

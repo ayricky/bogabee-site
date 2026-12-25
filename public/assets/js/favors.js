@@ -51,15 +51,15 @@ document.querySelectorAll('.step-btn').forEach(b => b.addEventListener('click', 
 document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', () => setQty(+b.dataset.qty)));
 $('qty').addEventListener('change', () => setQty(parseInt($('qty').value, 10)));
 
-$('logo').addEventListener('change', () => {
+function showLogo() {
     const f = $('logo').files[0];
     $('logo-name').textContent = f ? f.name : 'Choose a file';
     $('logo').closest('.upload').classList.toggle('has-file', Boolean(f));
-});
-$('custom-color').addEventListener('input', e => {
-    $('custom-dot').style.setProperty('--c', e.target.value);
-    form.querySelector('[name=color][value=custom]').checked = true;
-});
+}
+$('logo').addEventListener('change', showLogo);
+const custom = form.querySelector('[name=color][value=custom]');
+const showCustom = () => $('custom-dot').style.setProperty('--c', $('custom-color').value);
+$('custom-color').addEventListener('input', () => { showCustom(); custom.checked = true; });
 form.addEventListener('input', render);
 form.addEventListener('change', render);
 
@@ -169,3 +169,5 @@ function done(q) {
 }
 
 render();
+// Going back to this page can restore the choices after the script has run.
+addEventListener('pageshow', () => { render(); showLogo(); if (custom.checked) showCustom(); });

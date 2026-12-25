@@ -170,18 +170,21 @@
     if (wide.matches) buildPreview();
 
     $('save').addEventListener('click', async () => {
+        const sent = json();
         busy = true; renderState();
         try {
             const { page } = await Hub.api('PUT', 'pages/apiary', strip(data));
             busy = false;
-            load(page);
+            // Anything typed since stays, as unsaved changes.
+            if (json() === sent) load(page);
+            else { stored = page; savedJSON = sent; renderState(); }
             Hub.toast('Apiary page published');
         } catch (e) {
             busy = false; renderState();
             Hub.toast(e.message, { error: true });
         }
     });
-    addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+    Hub.guard(dirty);
 
     (async () => {
         try {

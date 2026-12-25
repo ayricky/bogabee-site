@@ -337,6 +337,28 @@ try {
         assert.equal(await page.inputValue('#title'), 'Not ready');
     });
 
+    await check('Undo waits for a save on its way, and typing during Undo stays', async () => {
+        const { id } = await put({ title: 'Undo in turn', excerpt: 'Old', status: 'published' });
+        const unpublish = async () => { await page.click('#unpublish'); await confirmYes(page); await toast(page).getByText('Post unpublished').waitFor(); };
+        let puts = 0;
+        const count = r => { if (r.method() === 'PUT') puts++; };
+        await open(`/hub/?post=${id}`);
+        await page.fill('#excerpt', 'New');
+        await unpublish();
+        page.on('request', count);
+        let end = await during('PUT', () => page.click('#save-draft'), async () => { await page.click('.toast-undo'); await page.waitForTimeout(300); assert.equal(puts, 1); });
+        await toast(page).getByText('Post published again').waitFor();
+        await end();
+        page.off('request', count);
+        assert.deepEqual([(await stored(id)).status, (await stored(id)).excerpt, await page.inputValue('#excerpt')], ['published', 'New', 'New']);
+
+        await unpublish();
+        end = await during('PUT', () => page.click('.toast-undo'), () => page.fill('#excerpt', 'Newer'));
+        await toast(page).getByText('Post published again').waitFor();
+        await end();
+        assert.deepEqual([(await stored(id)).excerpt, await page.inputValue('#excerpt'), await page.textContent('#state')], ['New', 'Newer', 'Unsaved changes']);
+    });
+
     await check('Enter confirms a link or photo, and the cursor alone changes a whole link', async () => {
         const { id } = await put({ title: 'Links', body: '<p>see <a href="/apiary/">our hives</a> today</p>' });
         const edit = async (value, press) => {
@@ -352,6 +374,15 @@ try {
         assert.equal(await edit('https://example.com/new', () => page.click('dialog[open] [value="no"]')), '<p>see <a href="/apiary/">our hives</a> today</p>');
         // Neither an empty address nor a path on this site stops the link from being removed.
         for (const value of ['', null]) assert.equal(await edit(value, () => page.click('dialog[open] [value="remove"]')), '<p>see our hives today</p>');
+        // The cursor goes back where it was, and the browser's own undo still works.
+        await page.keyboard.type('!');
+        assert.equal(await area.innerHTML(), '<p>see our !hives today</p>');
+        await edit('https://example.com/new', () => page.keyboard.press('Enter'));
+        await page.keyboard.type('!');
+        assert.equal(await area.innerHTML(), '<p>see <a href="https://example.com/new">our !hives</a> today</p>');
+        await page.keyboard.press('Control+z');
+        await page.keyboard.press('Control+z');
+        assert.equal(await area.innerHTML(), '<p>see <a href="/apiary/">our hives</a> today</p>');
         await page.click('#body [data-image]');
         await page.click('dialog[open] [data-photo="danny"]');
         await page.fill('dialog[open] [name=caption]', 'Danny');

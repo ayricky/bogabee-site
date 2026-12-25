@@ -114,10 +114,16 @@
 
     const leaveOk = Hub.guard(isDirty, 'This post has edits that are not saved.');
 
+    // Changes reach the server one at a time. `busy` disables the buttons meanwhile; the toast's
+    // Undo has no button to disable, so it waits its turn and then uses the newest copy.
+    let turn = Promise.resolve();
+    const inTurn = job => (turn = turn.then(job, job));
+    const save = (status, message, from = draft) => inTurn(() => send(status, message, from));
+
     // Saves a post with the given status: the open one, unless `from` is another copy. The server
     // cleans it and has the final say on its address; errors (like a missing title) come back as
     // a message to show.
-    async function save(status, message, from = draft) {
+    async function send(status, message, from) {
         const sent = { ...from };
         busy = true; renderState();
         try {
@@ -179,14 +185,16 @@
         if (!ok) return;
         // The stored copy, so edits not saved yet stay in the form and Undo can't publish them.
         const out = await save('draft', '', saved);
-        if (out) Hub.toast('Post unpublished', { undo: () => save('published', 'Post published again', byId(out.id) || out) });
+        if (out) Hub.toast('Post unpublished', { undo: () => inTurn(() => send('published', 'Post published again', byId(out.id) || out)) });
     });
     $('preview').addEventListener('click', preview);
     $('delete').addEventListener('click', async () => {
         if (!saved) return;
         const { id, title } = saved;
         const ok = await Hub.confirm({ title: 'Delete this post?', body: `"${title}" will be removed from the journal. This can't be undone.`, ok: 'Delete', danger: true });
-        if (!ok) return;
+        if (ok) inTurn(() => remove(id));
+    });
+    async function remove(id) {
         busy = true; renderState();
         try {
             await Hub.api('DELETE', `posts/${encodeURIComponent(id)}`);
@@ -198,7 +206,7 @@
             busy = false; renderState();
             Hub.toast(e.message, { error: true });
         }
-    });
+    }
     $('new-post').addEventListener('click', async () => {
         if (!(await leaveOk())) return;
         load(null);

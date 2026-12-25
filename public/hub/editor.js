@@ -257,11 +257,17 @@
             const url = await linkDialog(a ? a.getAttribute('href') : '');
             if (url === null) { restore(); return; }
             restore();
-            // With only the cursor in a link, the whole link changes.
-            if (a && (!url || getSelection().isCollapsed)) { const r = document.createRange(); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); }
+            // With only the cursor in a link, the whole link changes. The cursor then goes back where it was.
+            const s = getSelection(), { anchorNode, anchorOffset, focusNode, focusOffset } = s;
+            const whole = a && (!url || s.isCollapsed);
+            if (whole) s.selectAllChildren(a);
             if (!url) document.execCommand('unlink');
-            else if (!a && getSelection().isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url)}</a>`);
+            else if (!a && s.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url)}</a>`);
             else document.execCommand('createLink', false, url);
+            if (whole) {
+                if (area.contains(anchorNode) && area.contains(focusNode)) s.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+                else s.collapseToEnd();
+            }
             notify();
         }
         async function image() {

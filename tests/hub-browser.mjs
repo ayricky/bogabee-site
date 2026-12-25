@@ -251,6 +251,195 @@ try {
         await ctx.close();
     }
 
+    // ---------- Slow saves, links, pasting and leaving: desktop only ----------
+    const { ctx, page, errors, jwt } = await owner({ width: 1440, height: 900 });
+    const area = page.locator('#body .rte-area');
+    const put = async post => (await (await page.request.put(`${B}/api/hub/posts`, { headers: { 'cf-access-jwt-assertion': jwt, origin: B }, data: post })).json()).post;
+    const stored = async id => (await apiContent(page, jwt)).posts.find(p => p.id === id);
+    const open = async path => { await page.goto(B + path); await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]')); };
+    const pick = title => page.locator('#posts button[data-id]', { hasText: title }).click();
+    // Runs fn while the hub's next `method` request waits, then lets it through.
+    async function during(method, start, fn) {
+        let go;
+        const gate = new Promise(r => { go = r; });
+        const hold = async route => { if (route.request().method() === method) await gate; await route.fallback(); };
+        await page.route('**/api/hub/**', hold);
+        const sent = page.waitForRequest(r => r.method() === method && r.url().includes('/api/hub/'));
+        await start(); await sent; await fn(); go();
+        return () => page.unroute('**/api/hub/**', hold);
+    }
+    const pasteInto = (type, data) => page.evaluate(async ([type, data]) => {
+        const dt = new DataTransfer();
+        if (type === 'photo') dt.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], 'x.png', { type: 'image/png' }));
+        else dt.setData(type, data);
+        document.querySelector('#body .rte-area').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, [type, data]);
+
+    await check('text typed during a save stays, as unsaved changes', async () => {
+        await open('/hub/');
+        await page.click('#new-post');
+        await page.fill('#title', 'Slow save');
+        await area.click();
+        await page.keyboard.type('One.');
+        let end = await during('PUT', () => page.click('#save-draft'), async () => { await area.click(); await page.keyboard.press('Control+End'); await page.keyboard.type(' Two.'); });
+        await toast(page).getByText('Draft saved').waitFor();
+        await end();
+        assert.equal(await page.textContent('#state'), 'Unsaved changes');
+        await page.keyboard.type(' Three.');
+        await page.click('#save-draft');
+        await page.locator('#state', { hasText: 'Draft' }).waitFor();
+        const mine = (await apiContent(page, jwt)).posts.filter(p => p.title === 'Slow save');
+        assert.deepEqual(mine.map(p => p.body), ['<p>One. Two. Three.</p>']);
+
+        await open('/hub/apiary/');
+        await page.fill('[data-key="title"]', 'Slow page.');
+        end = await during('PUT', () => page.click('#save'), () => page.fill('[data-key="intro"]', 'Typed late.'));
+        await toast(page).getByText('Apiary page published').waitFor();
+        await end();
+        assert.equal(await page.inputValue('[data-key="intro"]'), 'Typed late.');
+        assert.equal(await page.textContent('#state'), 'Unsaved changes');
+    });
+
+    await check('a post opened during another\'s save or delete stays open', async () => {
+        const a = await put({ title: 'Going', body: '<p>A</p>' }), b = await put({ title: 'Staying', body: '<p>B</p>' });
+        await open(`/hub/?post=${a.id}`);
+        await page.fill('#excerpt', 'saved');
+        let end = await during('PUT', () => page.click('#save-draft'), async () => { await pick('Staying'); await confirmYes(page); await page.fill('#excerpt', 'typed'); });
+        await toast(page).getByText('Draft saved').waitFor();
+        await end();
+        assert.deepEqual([await page.inputValue('#title'), await page.inputValue('#excerpt')], ['Staying', 'typed']);
+        assert.equal((await stored(a.id)).excerpt, 'saved');
+
+        await open(`/hub/?post=${a.id}`);
+        end = await during('DELETE', async () => { await page.click('#delete'); await confirmYes(page); }, async () => { await pick('Staying'); await page.fill('#excerpt', 'typed'); });
+        await toast(page).getByText('Post deleted').waitFor();
+        await end();
+        assert.deepEqual([await page.inputValue('#title'), await page.inputValue('#excerpt')], ['Staying', 'typed']);
+        assert.equal(await page.locator('#posts button', { hasText: 'Going' }).count(), 0);
+        assert.equal(await page.locator('#posts button', { hasText: 'Staying' }).count(), 1);
+        assert.equal((await stored(b.id)).title, 'Staying');
+    });
+
+    await check('undoing an unpublish brings back that post as it was', async () => {
+        const a = await put({ title: 'Was live', excerpt: 'First', status: 'published' }), b = await put({ title: 'Not ready' });
+        await open(`/hub/?post=${a.id}`);
+        await page.fill('#excerpt', 'Half fin');
+        await page.click('#unpublish');
+        await confirmYes(page);
+        await toast(page).getByText('Post unpublished').waitFor();
+        assert.equal(await page.inputValue('#excerpt'), 'Half fin');
+        assert.equal(await page.textContent('#state'), 'Unsaved changes');
+        await pick('Not ready');
+        await confirmYes(page);
+        await toast(page).locator('.toast-undo').click();
+        await toast(page).getByText('Post published again').waitFor();
+        assert.deepEqual([(await stored(a.id)).status, (await stored(a.id)).excerpt, (await stored(b.id)).status], ['published', 'First', 'draft']);
+        assert.equal(await page.inputValue('#title'), 'Not ready');
+    });
+
+    await check('Enter confirms a link or photo, and the cursor alone changes a whole link', async () => {
+        const { id } = await put({ title: 'Links', body: '<p>see <a href="/apiary/">our hives</a> today</p>' });
+        const edit = async (value, press) => {
+            await open(`/hub/?post=${id}`);
+            await page.evaluate(() => { const a = document.querySelector('#body .rte-area'); a.focus(); getSelection().collapse(a.querySelector('a').firstChild, 4); });
+            await page.click('#body [data-link]');
+            if (value !== null) await page.fill('dialog[open] [name=url]', value);
+            await press();
+            await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 5000 });
+            return area.innerHTML();
+        };
+        assert.equal(await edit('https://example.com/new', () => page.keyboard.press('Enter')), '<p>see <a href="https://example.com/new">our hives</a> today</p>');
+        assert.equal(await edit('https://example.com/new', () => page.click('dialog[open] [value="no"]')), '<p>see <a href="/apiary/">our hives</a> today</p>');
+        // Neither an empty address nor a path on this site stops the link from being removed.
+        for (const value of ['', null]) assert.equal(await edit(value, () => page.click('dialog[open] [value="remove"]')), '<p>see our hives today</p>');
+        await page.click('#body [data-image]');
+        await page.click('dialog[open] [data-photo="danny"]');
+        await page.fill('dialog[open] [name=caption]', 'Danny');
+        await page.keyboard.press('Enter');
+        await area.locator('figcaption', { hasText: 'Danny' }).waitFor({ timeout: 5000 });
+    });
+
+    await check('text pasted from Google Docs isn\'t bold', async () => {
+        await open('/hub/');
+        await page.click('#new-post');
+        await area.click();
+        await pasteInto('text/html', '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><span style="font-weight:400">One line, </span></b><b>loud</b>');
+        assert.equal(await area.innerHTML(), '<p>One line, <b>loud</b></p>');
+    });
+
+    await check('a pasted photo lands only in the post it was pasted into', async () => {
+        const a = await put({ title: 'Photo here', body: '<p>A</p>' }); await put({ title: 'Not here', body: '<p>B</p>' });
+        const uploaded = () => page.waitForResponse(r => r.url().endsWith('/api/hub/media'));
+        await open(`/hub/?post=${a.id}`);
+        await area.click();
+        let done = uploaded();
+        let end = await during('POST', () => pasteInto('photo', PNG.toString('base64')), () => pick('Not here'));
+        await done; await end();
+        await page.waitForTimeout(300);
+        assert.equal(await area.innerHTML(), '<p>B</p>');
+        // Saving the post meanwhile doesn't lose it.
+        await open(`/hub/?post=${a.id}`);
+        await page.fill('#excerpt', 'x');
+        await area.click();
+        end = await during('POST', () => pasteInto('photo', PNG.toString('base64')), async () => { await page.click('#save-draft'); await toast(page).getByText('Draft saved').waitFor(); });
+        await area.locator('img').waitFor();
+        await end();
+    });
+
+    await check('leaving with unsaved changes asks first, once', async () => {
+        await open('/hub/orders/');
+        const native = [];
+        page.on('dialog', d => native.push(d.type()));
+        for (const [path, field] of [['/hub/', '#title'], ['/hub/apiary/', '[data-key="title"]']]) {
+            await open(path);
+            await page.fill(field, 'Unsaved');
+            await page.locator('.hub-nav a', { hasText: 'Orders' }).click();
+            await page.locator('dialog[open]').getByText('Discard your changes?').waitFor({ timeout: 5000 });
+            await page.click('dialog[open] [value="no"]');
+            assert.equal(await page.inputValue(field), 'Unsaved');
+            await page.locator('.hub-nav a', { hasText: 'Orders' }).click();
+            await confirmYes(page);
+            await page.waitForURL('**/hub/orders/');
+        }
+        assert.deepEqual(native, []);
+    });
+
+    await check('an ended session says so', async () => {
+        await open('/hub/');
+        await page.click('#new-post');
+        await page.fill('#title', 'Signed out');
+        // Cloudflare Access: 401 to a request that says it comes from a script, otherwise a redirect to its sign-in.
+        const access = r => (r.request().headers()['x-requested-with'] === 'XMLHttpRequest' ? r.fulfill({ status: 401 }) : r.abort());
+        await page.route('**/api/hub/posts', access);
+        await page.click('#save-draft');
+        await toast(page).getByText('You were signed out.').waitFor({ timeout: 5000 });
+        await page.unroute('**/api/hub/posts', access);
+        errors.splice(0, errors.length, ...errors.filter(e => !/status of 401/.test(e)));
+    });
+
+    await check('choosing by keyboard keeps the focus', async () => {
+        const focus = () => page.evaluate(() => document.activeElement.dataset.id || document.activeElement.dataset.filter || document.activeElement.id);
+        await open('/hub/');
+        const post = page.locator('#posts button[data-id]').nth(2);
+        const id = await post.getAttribute('data-id');
+        await post.press('Enter');
+        await page.locator(`#posts [data-id="${id}"][aria-current="true"]`).waitFor();
+        assert.equal(await focus(), id);
+        await open('/hub/favors/');
+        await page.locator('#chips [data-filter="all"]').press('Enter');
+        assert.equal(await focus(), 'all');
+        const quote = page.locator('#quotes button').nth(1);
+        const quoteId = await quote.getAttribute('data-id');
+        await quote.press('Enter');
+        assert.equal(await focus(), quoteId);
+        await page.locator('#detail [data-to]').first().press('Enter');
+        await toast(page).locator('.toast-undo').waitFor();
+        assert.equal(await focus(), 'detail-title');
+    });
+
+    await check('no console errors in those', async () => assert.deepEqual(errors, []));
+    await ctx.close();
+
     await check('signed-out visitors get no hub', async () => {
         const ctx = await browser.newContext();
         const res = await (await ctx.newPage()).goto(B + '/hub/');

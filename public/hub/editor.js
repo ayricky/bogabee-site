@@ -9,13 +9,15 @@
     const ALLOWED = { P: [], H2: [], H3: [], STRONG: [], EM: [], B: [], I: [], A: ['href'], UL: [], OL: [], LI: [], BLOCKQUOTE: [], BR: [], FIGURE: [], FIGCAPTION: [], IMG: ['src', 'alt'] };
     const safeHref = u => /^(https?:|mailto:|tel:)/i.test(u) || /^\/(?![\/\\])/.test(u) || /^#[\w-]*$/.test(u);
     const safeSrc = u => /^https:\/\//i.test(u) || /^\/(?![\/\\])/.test(u);
+    // Google Docs wraps what it copies in <b style="font-weight:normal">, which isn't bold.
+    const notBold = n => /^(B|STRONG)$/.test(n.tagName) && /^(normal|400)$/.test(n.style.fontWeight);
     function sanitize(html) {
         const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
         (function clean(node) {
             [...node.childNodes].forEach(n => {
                 if (n.nodeType === 3) return;
                 if (n.nodeType !== 1) { n.remove(); return; }
-                if (!ALLOWED[n.tagName]) {
+                if (!ALLOWED[n.tagName] || notBold(n)) {
                     // Unknown wrappers (div, span) keep their text; scripts and styles go entirely.
                     if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'SVG', 'MATH'].includes(n.tagName.toUpperCase())) { n.remove(); return; }
                     clean(n);
@@ -78,7 +80,7 @@
                 ${caption ? `<label class="field"><span>Caption</span><input name="caption" type="text" maxlength="160"></label>
                     <label class="field"><span>Describe the photo for screen readers</span><input name="alt" type="text" maxlength="160"></label>` : ''}
                 <p class="err" hidden></p>
-                <div class="acts"><button class="btn btn-quiet" value="no">Cancel</button><button class="btn" value="yes" ${chosen ? '' : 'disabled'}>Use photo</button></div>`,
+                <div class="acts"><button type="button" class="btn btn-quiet" value="no">Cancel</button><button class="btn" value="yes" ${chosen ? '' : 'disabled'}>Use photo</button></div>`,
                 v => {
                     if (v !== 'yes' || !chosen) { resolve(null); return; }
                     resolve({ src: inline ? photoUrl(chosen) : chosen, caption: caption ? d.querySelector('[name=caption]').value.trim() : '', alt: caption ? d.querySelector('[name=alt]').value.trim() : '' });
@@ -120,7 +122,7 @@
         return new Promise(resolve => {
             const d = dialog(`<h2>Link</h2>
                 <label class="field"><span>Web address</span><input name="url" type="url" placeholder="https://" value="${esc(current)}" required></label>
-                <div class="acts">${current ? '<button class="btn btn-quiet" value="remove" formnovalidate>Remove link</button>' : ''}<button class="btn btn-quiet" value="no" formnovalidate>Cancel</button><button class="btn" value="yes">Add link</button></div>`,
+                <div class="acts">${current ? '<button type="button" class="btn btn-quiet" value="remove">Remove link</button>' : ''}<button type="button" class="btn btn-quiet" value="no">Cancel</button><button class="btn" value="yes">Add link</button></div>`,
                 v => {
                     if (v === 'remove') resolve('');
                     else if (v === 'yes') resolve(d.querySelector('[name=url]').value.trim());
@@ -196,6 +198,7 @@
         const bar = host.querySelector('.rte-bar');
         const area = host.querySelector('.rte-area');
         let saved = null;
+        let opened = 0; // counts the texts opened here, so a photo still uploading can tell its own is gone
 
         const set = html => {
             area.innerHTML = sanitize(html || '');
@@ -254,8 +257,10 @@
             const url = await linkDialog(a ? a.getAttribute('href') : '');
             if (url === null) { restore(); return; }
             restore();
-            if (!url) { if (a) { const r = document.createRange(); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); } document.execCommand('unlink'); notify(); return; }
-            if (getSelection().isCollapsed && !a) document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url)}</a>`);
+            // With only the cursor in a link, the whole link changes.
+            if (a && (!url || getSelection().isCollapsed)) { const r = document.createRange(); r.selectNodeContents(a); getSelection().removeAllRanges(); getSelection().addRange(r); }
+            if (!url) document.execCommand('unlink');
+            else if (!a && getSelection().isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url)}</a>`);
             else document.execCommand('createLink', false, url);
             notify();
         }
@@ -321,9 +326,11 @@
         area.addEventListener('input', notify);
         // A pasted or dropped photo is shrunk, uploaded and inserted.
         async function insertFile(file) {
+            const at = opened;
             try {
                 toast('Uploading…');
                 const src = await upload(file);
+                if (opened !== at) return;
                 restore();
                 insertFigure({ src, caption: '', alt: '' });
             } catch (err) { toast(err.message, { error: true }); }
@@ -356,6 +363,7 @@
         return {
             get value() { return get(); },
             set value(html) { set(html); },
+            open(html) { opened++; set(html); },
             focus: () => area.focus(),
             destroy: () => editors.delete(self),
             area,

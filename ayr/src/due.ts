@@ -17,7 +17,8 @@ export const SCHEDULE = {
   ],
   monthlyPlans: ['care', 'run', 'grow'] as Plan[], // from the 1st, for the month just ended
   quarterlyPlans: ['run', 'grow'] as Plan[], // from the lookahead, for the quarter ending
-  reportWindowDays: 7, // both stay listed through this day of the month
+  reportWindowDays: 7, // the day of the month both are due by. The quarterly note is listed until then
+  monthlyListedDays: 14, // the monthly report has no lookahead, so it stays through this day, late: two Mondays see it
   renewalDaysOut: [60, 14], // furthest first: listed from the first through the renewal date
   renewalTemplate: 'renewal-notice',
 };
@@ -69,10 +70,11 @@ function renewalItems(who: Who, renewal: Renewal, today: string): DueItem[] {
   return [{ ...who, date: open.date, kind: 'renewal', what }];
 }
 
-function monthly(who: Who, date: string, ended: string): DueItem {
+function monthly(who: Who, date: string, ended: string, today: string): DueItem {
   const [year = '', month = ''] = ended.split('-');
-  const what = `Monthly report for ${MONTHS[Number(month) - 1]} ${year}`;
-  return { ...who, date, kind: 'monthly', what };
+  const late = today >= addDays(date, SCHEDULE.reportWindowDays);
+  const what = `Monthly report for ${MONTHS[Number(month) - 1]} ${year}${late ? ', late' : ''}`;
+  return { ...who, date, kind: 'monthly', what, ...(late ? { late } : {}) };
 }
 
 function quarterly(who: Who, date: string, ended: string): DueItem {
@@ -87,15 +89,16 @@ function reportItems(who: Who, config: ClientConfig, today: string): DueItem[] {
   const launchMonth = config.launched.slice(0, 7);
   const items: DueItem[] = [];
   const until = addDays(today, SCHEDULE.lookaheadDays);
-  for (let date = addDays(today, 1 - SCHEDULE.reportWindowDays); date <= until; date = addDays(date, 1)) {
+  const quarterlyFrom = addDays(today, 1 - SCHEDULE.reportWindowDays);
+  for (let date = addDays(today, 1 - SCHEDULE.monthlyListedDays); date <= until; date = addDays(date, 1)) {
     if (!date.endsWith('-01')) continue;
     const ended = addDays(date, -1);
     const endedMonth = Number(ended.slice(5, 7));
     if (date <= today && SCHEDULE.monthlyPlans.includes(config.plan) && ended.slice(0, 7) >= launchMonth) {
-      items.push(monthly(who, date, ended));
+      items.push(monthly(who, date, ended, today));
     }
     const firstMonth = `${ended.slice(0, 5)}${String(endedMonth - 2).padStart(2, '0')}`;
-    if (endedMonth % 3 === 0 && SCHEDULE.quarterlyPlans.includes(config.plan) && firstMonth >= launchMonth) {
+    if (date >= quarterlyFrom && endedMonth % 3 === 0 && SCHEDULE.quarterlyPlans.includes(config.plan) && firstMonth >= launchMonth) {
       items.push(quarterly(who, date, ended));
     }
   }

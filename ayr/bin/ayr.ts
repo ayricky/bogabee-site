@@ -15,6 +15,7 @@ import { renderRelease, type Email } from '../src/render.ts';
 import { parseNumbers, parseUptime, renderMonthly, renderQuarterly, type UptimeReport } from '../src/report.ts';
 import { sendRelease } from '../src/send.ts';
 import { releaseCommand } from './release.ts';
+import { stagingCommand } from './staging.ts';
 import { parseTemplate, renderTemplate } from '../src/templates.ts';
 import { hasReleaseTrigger, vendoredWorkflows } from '../src/workflows.ts';
 import { mediaCommand, readChangeFiles } from './media.ts';
@@ -25,7 +26,7 @@ const RELEASE_LINE = 'node ayr/bin/ayr.ts latest | gh release create "prod-$(dat
 
 const USAGE = `ayr: looks after a client after launch.
 
-  ayr check [notes] --client x [--all] [--site-dir dir] [--pr base]
+  ayr check [notes | --notes f] --client x [--all] [--site-dir dir] [--pr base]
   ayr change <id>
   ayr preview release [--out dir]     the next release, from changes/
   ayr preview release|monthly|quarterly|<template> --client x --out dir [...]
@@ -37,6 +38,7 @@ const USAGE = `ayr: looks after a client after launch.
   ayr quarterly --client x --from d --to d --notes f --numbers f.json [--uptime f.json] [--out dir]
   ayr due [--date d] [--clients dir] [--json]
   ayr init <repo-path> --client x [--dry-run] [--force]
+  ayr staging password|setup|deploy                 the locked test site in the client's own account
   ayr release status [--review-dir dir]             what is waiting on main: the last release, a draft, change files
   ayr release draft [--review-dir dir]              commit the next release to main and write its review page
   ayr release run --commit <sha> [--rehearsal] [--review-dir dir]
@@ -185,7 +187,7 @@ function deliver(email: Email, name: string): void {
   else console.log(`Subject: ${email.subject}\n\n${email.body}`);
 }
 
-function check(notes = 'PATCH_NOTES.md'): void {
+function check(notes: string): void {
   const config = loadClient();
   // A fresh client's PATCH_NOTES.md has no entries until its first release writes one.
   const text = read(notes);
@@ -239,7 +241,7 @@ async function send(what: string | undefined): Promise<void> {
     config: loadClient(),
     notes: read(required('--notes', flags.notes)),
     tag: required('--tag', flags.tag),
-    ...(flags.to ? { to: flags.to } : {}),
+    ...(flags.to === undefined ? {} : { to: flags.to }),
     videos: flags.video ?? [],
     pictures: flags.picture ?? [],
     env: process.env,
@@ -342,6 +344,15 @@ function init(repo: string | undefined): void {
     const current = existing(path);
     return current !== null && !current.equals(content);
   });
+  // The repo's own config is what its releases run on, and it can be newer than the one given here.
+  const own = join('ayr', 'client.json');
+  if (different.some(({ path }) => path === own)) {
+    throw new Error([
+      'Refusing to go on. Nothing was written.',
+      `${own} differs from ${clientPath()}, and --force won't replace it, because the repo's releases run on it.`,
+      `To refresh the kit and keep the repo's config, pass --client ${join(target, own)}. To take the other config, delete ${join(target, own)} first.`,
+    ].join('\n'));
+  }
   const mailers = otherReleaseWorkflows(target, workflows.map(({ path }) => path));
   if ((different.length > 0 || mailers.length > 0) && !flags.force) {
     const paths = (list: string[]) => list.map(path => `  ${path}`).join('\n');
@@ -394,7 +405,7 @@ async function main(): Promise<void> {
     return;
   }
   switch (command) {
-    case 'check': return check(argument);
+    case 'check': return check(argument ?? notesPath());
     case 'change': return changeCommand(argument);
     case 'preview': return preview(argument);
     case 'send': return send(argument);
@@ -412,6 +423,7 @@ async function main(): Promise<void> {
       return;
     }
     case 'init': return init(argument);
+    case 'staging': return stagingCommand(argument);
     case 'release': {
       const status = await releaseCommand(argument, {
         ...(flags.fix ? { fix: true } : {}),

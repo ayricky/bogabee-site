@@ -72,6 +72,11 @@ export interface ReleaseConfig {
    * shows it before the release: the review page links each page the note names there.
    */
   staging?: string;
+  /**
+   * The Direct Upload project, beside production in the client's own account, that `ayr staging deploy`
+   * puts main on behind a password. release.staging is its address. Absent: something else deploys staging.
+   */
+  stagingProject?: string;
   /** The `name:` of the client's checks workflow. `ayr release run` waits for it to pass on the draft commit. Defaults to CI. */
   checksWorkflow: string;
   /** The `name:` of the workflow that emails the client when a Release is published. Defaults to Notify release. */
@@ -301,7 +306,7 @@ function loopback(value: unknown, field: string): string {
 }
 
 function parseRelease(value: unknown, contacts: Contact[], replyTo: unknown): ReleaseConfig {
-  const raw = fields(value, 'release', ['to', 'deploy', 'secrets', 'ships', 'serve', 'staging', 'setup', 'generate', 'checks', 'checksWorkflow', 'notifyWorkflow', 'notes']);
+  const raw = fields(value, 'release', ['to', 'deploy', 'secrets', 'ships', 'serve', 'staging', 'stagingProject', 'setup', 'generate', 'checks', 'checksWorkflow', 'notifyWorkflow', 'notes']);
   // The contacts, and the address replies go to, so whoever answers the client can get a copy.
   const known = new Set(contacts.map(contact => contact.email.toLowerCase()));
   if (typeof replyTo === 'string') known.add(mailboxAddress(replyTo));
@@ -313,12 +318,17 @@ function parseRelease(value: unknown, contacts: Contact[], replyTo: unknown): Re
   const repeated = to.find((address, index) => to.findIndex(other => other.toLowerCase() === address.toLowerCase()) !== index);
   if (repeated) throw new ConfigError('release.to', `lists ${repeated} twice`);
   const deploy = fields(raw.deploy, 'release.deploy', ['kind', 'project', 'dir', 'build']);
+  const projectName = (value: unknown, field: string): string => matching(value, field, value => /^[a-z0-9][a-z0-9-]*$/.test(value), 'a Pages project name');
+  const project = projectName(deploy.project, 'release.deploy.project');
+  const stagingProject = raw.stagingProject === undefined ? undefined : projectName(raw.stagingProject, 'release.stagingProject');
+  if (stagingProject === project) throw new ConfigError('release.stagingProject', 'is the live project. Staging needs one of its own');
+  if (stagingProject && raw.staging === undefined) throw new ConfigError('release.staging', `is needed with release.stagingProject: its address, https://${stagingProject}.pages.dev unless Cloudflare gave it another`);
   const serve = fields(raw.serve, 'release.serve', ['command', 'url']);
   return {
     to,
     deploy: {
       kind: oneOf(deploy.kind, 'release.deploy.kind', ['pages'] as const),
-      project: matching(deploy.project, 'release.deploy.project', value => /^[a-z0-9][a-z0-9-]*$/.test(value), 'a Pages project name'),
+      project,
       dir: repoPath(deploy.dir, 'release.deploy.dir'),
       build: commands(deploy.build, 'release.deploy.build'),
     },
@@ -329,6 +339,7 @@ function parseRelease(value: unknown, contacts: Contact[], replyTo: unknown): Re
       : list(raw.ships, 'release.ships').map((path, index) => repoPath(path, `release.ships[${index}]`, { folder: true })),
     serve: { command: text(serve.command, 'release.serve.command'), url: loopback(serve.url, 'release.serve.url') },
     ...(raw.staging === undefined ? {} : { staging: matching(url(raw.staging, 'release.staging'), 'release.staging', value => isRoot(value, ['https:']), 'an https site root: no path, query or fragment') }),
+    ...(stagingProject ? { stagingProject } : {}),
     setup: commands(raw.setup, 'release.setup'),
     generate: commands(raw.generate, 'release.generate'),
     checks: commands(raw.checks, 'release.checks'),

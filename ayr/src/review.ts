@@ -353,6 +353,7 @@ const SCRIPT = `
   // the bar says how to send it in the thread. Under \`ayr release serve\` it has the buttons.
   var STEPS = ['checks', 'deploy', 'live', 'record', 'email'];
   var state = 'draft';
+  var updated = ''; // when status.json was last written
   var refused = false; // the last run stopped before it started anything, so the draft is still the owner's to send
   var api = null;
   var armed = null;
@@ -373,8 +374,11 @@ const SCRIPT = `
   }
   function bar() {
     var busy = asking || !!(api && api.running);
+    // The last press, if it failed, was on this review, and nothing has run since.
+    var last = api && api.last;
+    var failed = last && !last.ok && !(last.review && last.review !== el('release').getAttribute('data-review')) && !(last.endedAt && updated > last.endedAt) ? last : null;
     // A run the server saw end badly while status.json still says releasing was cut off before it could say so.
-    var cut = state === 'releasing' && !!api && !api.running && !!api.last && !api.last.ok;
+    var cut = state === 'releasing' && !!api && !api.running && !!failed;
     var open = state === 'draft' || state === 'rehearsed' || refused || cut;
     if (el('bar')) el('bar').hidden = !open;
     if (el('say')) el('say').hidden = !!api;
@@ -386,7 +390,7 @@ const SCRIPT = `
     // for a tab opened meanwhile; why the last run stopped before it wrote any progress.
     var text = note;
     if (!text && api && api.running) text = api.running.rehearsal ? 'A test is starting' : 'A release is starting';
-    if (!text && api && api.last && !api.last.ok) text = (cut ? 'The release stopped before it finished. Ask in the thread. ' : '') + String(api.last.message);
+    if (!text && failed) text = (cut ? 'The release stopped before it finished. Ask in the thread. ' : '') + String(failed.message);
     tell(open ? text : '');
     // status.json still says releasing, but the server saw the run end badly: the page must not say it keeps going.
     if (cut && el('head')) {
@@ -470,6 +474,7 @@ const SCRIPT = `
     el('chip').textContent = rehearsal && status.state === 'releasing' ? 'Testing on a preview' : CHIP[status.state];
     el('chip').setAttribute('data-state', status.state);
     state = status.state;
+    updated = String(status.updatedAt || '');
     STEPS.forEach(function (id) {
       var node = el('step-' + id);
       if (!node) return;
@@ -542,6 +547,12 @@ export interface ReviewClient {
   name: string;
   site?: string;
   release?: { staging?: string };
+}
+
+/** What the live check asks of one URL, for the owner. */
+function mustDo({ expect }: Probe): string {
+  if (expect.kind === 'page') return `Must show “${expect.contains}”`;
+  return expect.kind === 'bytes' ? 'Must match the file in this release' : 'Must answer with a file';
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -621,7 +632,7 @@ ${parts.join('\n')}
 </details></li>`,
     step('checks', 'On GitHub'),
     step('deploy', host),
-    step('live', checks, `<details class="checks" id="checks"><summary>What is checked</summary>${rows(review.probes.map(probe => `${out(probe.url, probe.url.replace(/^https:\/\//, ''))}<small>${probe.expect.kind === 'page' ? `Must show “${e(probe.expect.contains)}”` : 'Must match the file in this release'}</small>`))}</details>`),
+    step('live', checks, `<details class="checks" id="checks"><summary>What is checked</summary>${rows(review.probes.map(probe => `${out(probe.url, probe.url.replace(/^https:\/\//, ''))}<small>${e(mustDo(probe))}</small>`))}</details>`),
     step('record', review.tag),
     ...(sends ? [step('email', people)] : []),
   ];

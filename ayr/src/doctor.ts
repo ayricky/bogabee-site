@@ -310,7 +310,7 @@ export function diagnose(facts: Facts): Check[] {
   }
 
   // Every client runs the same kit, so a fix made for one reaches the rest at their next release.
-  const refresh = `Refresh it in its own pull request: from a checkout of ${KIT_REPO} at main, run \`node bin/ayr.ts init <repo> --client clients/<slug>.json --force\`.`;
+  const refresh = `Refresh it in its own pull request: from a checkout of ${KIT_REPO} at main, run \`node bin/ayr.ts init <repo> --client <repo>/ayr/client.json --force\`.`;
   if (facts.kit.commit === null) {
     checks.push({ id: 'kit', ok: false, detail: 'This repo\'s copy of the kit doesn\'t name the kit commit it came from (ayr/kit.json), so it can\'t be checked against the kit.', fix: refresh });
   } else if (facts.kit.offMain) {
@@ -329,9 +329,9 @@ export function diagnose(facts: Facts): Check[] {
 
   const notify = named(release.notifyWorkflow);
   if (!notify) {
-    checks.push({ id: 'notify', ok: false, detail: `No workflow is named "${release.notifyWorkflow}", so a published Release emails nobody.`, fix: 'Run `node <kit>/bin/ayr.ts init <repo> --client <config> --force` from the kit, which writes .github/workflows/notify-release.yml.' });
+    checks.push({ id: 'notify', ok: false, detail: `No workflow is named "${release.notifyWorkflow}", so a published Release emails nobody.`, fix: 'Run `node <kit>/bin/ayr.ts init <repo> --client <repo>/ayr/client.json --force` from the kit, which writes .github/workflows/notify-release.yml.' });
   } else if (!/release:[\s\S]*published/.test(triggers(notify.text)) || !sendStep(notify.text)) {
-    checks.push({ id: 'notify', ok: false, detail: `${notify.file} is named "${release.notifyWorkflow}" but is not the kit's: it must run on a published release, give the send the RESEND_API_KEY secret, and pass each picture to \`ayr send release\`.`, fix: 'Write it again with `ayr init --force` from the kit.' });
+    checks.push({ id: 'notify', ok: false, detail: `${notify.file} is named "${release.notifyWorkflow}" but is not the kit's: it must run on a published release, give the send the RESEND_API_KEY secret, and pass each picture to \`ayr send release\`.`, fix: 'Write it again with `node <kit>/bin/ayr.ts init <repo> --client <repo>/ayr/client.json --force` from the kit.' });
   } else {
     checks.push({ id: 'notify', ok: true, detail: `${notify.file} emails the client when a Release is published.` });
   }
@@ -350,7 +350,7 @@ export function diagnose(facts: Facts): Check[] {
   const opening = facts.notes === null ? '' : facts.notes.slice(0, facts.notes.search(/^## /m) < 0 ? facts.notes.length : facts.notes.search(/^## /m));
   checks.push(facts.notes !== null && /^-{3,}[ \t]*$/m.test(opening)
     ? { id: 'notes', ok: true, detail: 'PATCH_NOTES.md is ready for entries.' }
-    : { id: 'notes', ok: false, detail: facts.notes === null ? 'There is no PATCH_NOTES.md, where each release writes its note.' : 'PATCH_NOTES.md has no `---` line under its opening, where the newest entry goes.', fix: '`ayr init` writes one.' });
+    : { id: 'notes', ok: false, detail: facts.notes === null ? 'There is no PATCH_NOTES.md, where each release writes its note.' : 'PATCH_NOTES.md has no `---` line under its opening, where the newest entry goes.', fix: facts.notes === null ? '`ayr init` writes one.' : 'Add a line with --- under the opening text, above the first entry.' });
 
   checks.push(facts.wrangler
     ? { id: 'wrangler', ok: true, detail: 'wrangler is installed next to the kit.' }
@@ -377,7 +377,14 @@ export function diagnose(facts: Facts): Check[] {
     checks.push({ id: 'pages', ok: true, detail: `${project} is a Direct Upload project with production branch main.` });
   }
 
-  if (release.staging) {
+  if (release.stagingProject) {
+    const deploy = '`ayr staging setup`, then `ayr staging deploy`';
+    checks.push(facts.staging === 401
+      ? { id: 'staging', ok: true, detail: `${release.staging} answers and is locked.` }
+      : facts.staging !== null && facts.staging < 400
+        ? { id: 'staging', ok: false, detail: `${release.staging} opens without a password.`, fix: `Run ${deploy}.` }
+        : { id: 'staging', ok: false, detail: `${release.staging} did not answer${facts.staging === null ? '' : ` (${facts.staging})`}, and the review page links each page there.`, fix: `Run ${deploy}.` });
+  } else if (release.staging) {
     checks.push(facts.staging !== null && facts.staging < 400
       ? { id: 'staging', ok: true, detail: `${release.staging} answers.` }
       : { id: 'staging', ok: false, detail: `${release.staging} did not answer${facts.staging === null ? '' : ` (${facts.staging})`}, and the review page links each page there.`, fix: 'Point release.staging at the site that deploys main, or leave it out.' });

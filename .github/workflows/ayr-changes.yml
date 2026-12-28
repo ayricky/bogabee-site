@@ -1,8 +1,10 @@
 name: AYR changes
 
-# Pull requests only. Lints every change file, needs one when the pull request
-# changes what ships, and refuses edits to what the release writes:
-# PATCH_NOTES.md, the history page and other pull requests' change files. Uses no secrets and talks to no outside service.
+# Pull requests only. Lints every change file and refuses edits to what the
+# release writes: PATCH_NOTES.md, the history page and other pull requests'
+# change files. Asks for a change file only when release.notes in
+# ayr/client.json is "in-pull-request" and the pull request changes what ships.
+# Uses no secrets and talks to no outside service.
 
 on:
   pull_request:

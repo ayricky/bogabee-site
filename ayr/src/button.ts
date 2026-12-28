@@ -39,8 +39,12 @@ export interface ButtonState {
   token: string;
   /** The run in progress, started from this server. */
   running: { rehearsal: boolean } | null;
-  /** The last run this server started. `message` is the one sentence `ayr release run` ended with. */
-  last: { rehearsal: boolean; ok: boolean; message: string } | null;
+  /**
+   * The last run this server started. `message` is the one sentence `ayr release run` ended with.
+   * `review` is the digest of the review it was pressed on, and `endedAt` an ISO time: the server
+   * outlives a draft, and the thread can start a run itself, so the page checks both.
+   */
+  last: { rehearsal: boolean; ok: boolean; message: string; review: string; endedAt: string } | null;
 }
 
 export interface ButtonOptions {
@@ -54,7 +58,7 @@ export interface ButtonOptions {
   /** `review`: the digest of the review the owner pressed on, which the release checks again when it reads review.json. */
   run(input: { commit: string; review: string; rehearsal: boolean }): Promise<{ ok: boolean; message: string }>;
   /** Called with each run's end, before the state shows it. `ayr release serve` writes PRESS_FILE here. */
-  ended?(press: { commit: string; rehearsal: boolean; ok: boolean; message: string }): void;
+  ended?(press: { commit: string } & NonNullable<ButtonState['last']>): void;
   log(event: string, fields: Record<string, unknown>): void;
 }
 
@@ -145,15 +149,16 @@ export function createButton(options: ButtonOptions): (request: IncomingMessage,
     const { rehearsal } = asked;
     running = { rehearsal };
     log('button.pressed', { commit, rehearsal, by: request.headers[LOGIN_HEADER] ?? null });
-    void options.run({ commit, review: held.digest, rehearsal }).then(ended => {
+    void options.run({ commit, review: held.digest, rehearsal }).then(({ ok, message }) => {
+      const ended = { rehearsal, ok, message, review: held.digest, endedAt: new Date().toISOString() };
       try {
-        options.ended?.({ commit, rehearsal, ...ended });
+        options.ended?.({ commit, ...ended });
       } catch (error) {
         log('button.ended-unrecorded', { reason: String(error) });
       }
-      last = { rehearsal, ...ended };
+      last = ended;
       running = null;
-      log('button.ended', { commit, rehearsal, ok: ended.ok });
+      log('button.ended', { commit, rehearsal, ok });
     });
     send(response, 202, { started: true });
   }

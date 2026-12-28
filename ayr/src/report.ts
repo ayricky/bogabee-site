@@ -199,8 +199,10 @@ export function renderMonthly(
 }
 
 function change(now: number, before: number): string {
-  const difference = now - before;
-  if (difference === 0) return 'no change';
+  if (now === before) return 'no change';
+  // 4.8 - 4.5 is 0.2999999999999998, so it is rounded to the decimals the two numbers have.
+  const decimals = Math.max(...[now, before].map(value => (String(value).split('.')[1] ?? '').length));
+  const difference = Number((now - before).toFixed(decimals));
   return difference > 0 ? `up ${difference}` : `down ${-difference}`;
 }
 

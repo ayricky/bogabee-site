@@ -19,7 +19,6 @@ import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import { pictureFile, type Change, type ChangeId, type Picture, type Recording, type SitePath, type Step, type Viewport } from './changes.ts';
 import type { ClientConfig } from './config.ts';
 import { imageWidth } from './lint.ts';
-import { sha256Hex, type Sha256 } from './types.ts';
 
 export const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // Resend's 40 MB limit counts the encoded size, about 4/3 of the file
 
@@ -130,16 +129,6 @@ export interface Clip {
   frames: { jpeg: Uint8Array; seconds: number }[];
 }
 
-/**
- * Plays the steps at phone size with a visible tap marker, pausing on each
- * `see` so a person can follow it, and returns its frames. Recording starts
- * once the page has loaded, so no blank page leads in. Steps resolve by role
- * and visible text (getByRole, getByLabel, getByText), never by selector.
- */
-export async function recordSteps(recording: Recording, local: string, stepTimeoutMs = STEP_TIMEOUT_MS): Promise<Clip> {
-  return withBrowser(browser => record(browser, recording, local, stepTimeoutMs));
-}
-
 /** Clips, in order → one H.264 baseline mp4 with faststart, encoded once by ffmpeg. */
 export async function toMp4(clips: Clip[]): Promise<Uint8Array> {
   const frames = clips.flatMap(clip => clip.frames);
@@ -165,17 +154,6 @@ export async function toMp4(clips: Clip[]): Promise<Uint8Array> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-}
-
-export interface Media {
-  sha256: Sha256;
-  bytes: number;
-  type: 'image/jpeg' | 'video/mp4';
-  name: string;
-}
-
-export async function describeMedia(bytes: Uint8Array, name: string, type: Media['type']): Promise<Media> {
-  return { sha256: await sha256Hex(bytes), bytes: bytes.length, type, name };
 }
 
 // ── Browser ────────────────────────────────────────────────────────────────
@@ -500,6 +478,12 @@ interface ScreencastFrame {
   metadata: { timestamp?: number }; // seconds
 }
 
+/**
+ * Plays the steps at phone size with a visible tap marker, pausing on each
+ * `see` so a person can follow it, and returns its frames. Recording starts
+ * once the page has loaded, so no blank page leads in. Steps resolve by role
+ * and visible text (getByRole, getByLabel, getByText), never by selector.
+ */
 async function record(browser: Browser, recording: Recording, local: string, timeout: number): Promise<Clip> {
   const context = await browser.newContext(size('phone'));
   try {

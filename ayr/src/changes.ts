@@ -618,11 +618,12 @@ function releaseOwned(config: ClientConfig): string[] {
 
 /**
  * The pull request rules, so no agent has to remember them:
- * - A pull request that changes what ships (config.release.deploy.dir, or any
- *   path in config.release.ships) adds at least one change file. A change the
- *   client won't notice uses `quiet:`.
+ * - With release.notes set to in-pull-request, a pull request that changes what
+ *   ships (config.release.deploy.dir, or any path in config.release.ships) adds
+ *   at least one change file. A change the client won't notice uses `quiet:`.
  * - It never edits PATCH_NOTES.md, the generated history page, or a change
- *   file that is not its own: those belong to the release.
+ *   file that is not its own: those belong to the release. It may delete one,
+ *   which is how a change that never shipped is taken back, and is warned.
  */
 export function checkPullRequest(input: {
   changedFiles: string[];
@@ -630,9 +631,12 @@ export function checkPullRequest(input: {
   config: ClientConfig;
   /** Files the pull request creates. A client's setup creates PATCH_NOTES.md, which only the release edits after. */
   createdFiles?: string[];
+  /** Files the pull request deletes. */
+  deletedFiles?: string[];
 }): Finding[] {
   const { changedFiles, addedChanges, config } = input;
   const created = new Set(input.createdFiles ?? []);
+  const deleted = new Set(input.deletedFiles ?? []);
   const findings: Finding[] = [];
   const own = new Set(addedChanges.map(change => change.file));
   const owned = releaseOwned(config);
@@ -643,6 +647,11 @@ export function checkPullRequest(input: {
     if (path === 'PATCH_NOTES.md' && created.has(path)) continue;
     if (owned.some(prefix => under(path, prefix))) {
       findings.push(release(path, 'The release writes this file. A pull request never edits it.', `Undo the edit (git checkout origin/main -- ${path}) and describe the change in a change file.`));
+    } else if (/^changes\/[^/]+\.md$/.test(path) && deleted.has(path)) {
+      findings.push({
+        ...release(path, 'This deletes the note of a change that is still waiting to ship, so the client is never told of it.', `Right if this pull request takes that change back. If not, restore it (git checkout origin/main -- ${path}).`),
+        severity: 'warning',
+      });
     } else if (/^changes\/[^/]+\.md$/.test(path) && !own.has(path)) {
       findings.push(release(path, 'This change file belongs to an earlier pull request. It ships, and is deleted, with the next release.', `Undo the edit (git checkout origin/main -- ${path}), and add your own change file.`));
     }

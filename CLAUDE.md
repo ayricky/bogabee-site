@@ -10,7 +10,9 @@ and www.
 
 Merging stops at staging, including `pr-review-merge`. If a change affects
 how staff work, the `heads-up` notice must go out first. Wait until its date
-to merge. Leave `PATCH_NOTES.md` and generated history to the release.
+to merge. If `ayr/client.json` names a `stagingProject`, update staging after each
+merge, release draft and release undo, from main's latest commit: `secrets run <release.secrets> -- node ayr/bin/ayr.ts staging deploy`.
+Leave `PATCH_NOTES.md` and generated history to the release.
 A file in `changes/` is optional and queues for the next release.
 
 Use `client-release` on a devbox with `ayr/client.json`. The owner must read

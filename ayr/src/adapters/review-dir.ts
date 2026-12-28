@@ -1,7 +1,7 @@
 // The review directory on disk. A write lands under a temporary name and is
 // renamed into place, so the page never reads half a status.json.
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReviewDir } from '../release.ts';
 import { REVIEW_FILE, STATUS_FILE } from '../review.ts';
@@ -23,6 +23,18 @@ export function createReviewDir(root: string): ReviewDir {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`Refusing ${name}: a review file is a plain file name.`);
     return join(root, name);
   };
+  /** The files clear() removes. Throws when the folder holds anything that isn't a review. A missing folder has none. */
+  const clearable = (): string[] => {
+    // --review-dir pointed at a folder of something else must not empty it. A review is flat, so
+    // only files ever go, and only from a folder that holds a review this kit wrote.
+    const entries = existsSync(root) ? readdirSync(root, { withFileTypes: true }) : [];
+    const other = entries.find(entry => !entry.isFile());
+    if (other) throw new Error(`Refusing to empty ${root}: ${other.name} in it is not a file, and a review holds only files. Pass an empty folder as --review-dir.`);
+    if (entries.length > 0 && !isOurs(join(root, REVIEW_FILE)) && !isOurs(join(root, STATUS_FILE))) {
+      throw new Error(`Refusing to empty ${root}: it holds files, and neither ${REVIEW_FILE} nor ${STATUS_FILE} in it is a review this kit wrote. Pass an empty folder as --review-dir.`);
+    }
+    return entries.map(entry => entry.name);
+  };
   return {
     path: root,
     read(name) {
@@ -43,17 +55,13 @@ export function createReviewDir(root: string): ReviewDir {
     remove(name) {
       rmSync(inside(name), { force: true });
     },
+    checkClear() {
+      clearable();
+    },
     clear() {
+      const entries = clearable();
       mkdirSync(root, { recursive: true });
-      // --review-dir pointed at a folder of something else must not empty it. A review is flat, so
-      // only files ever go, and only from a folder that holds a review this kit wrote.
-      const entries = readdirSync(root, { withFileTypes: true });
-      const other = entries.find(entry => !entry.isFile());
-      if (other) throw new Error(`Refusing to empty ${root}: ${other.name} in it is not a file, and a review holds only files. Pass an empty folder as --review-dir.`);
-      if (entries.length > 0 && !isOurs(join(root, REVIEW_FILE)) && !isOurs(join(root, STATUS_FILE))) {
-        throw new Error(`Refusing to empty ${root}: it holds files, and neither ${REVIEW_FILE} nor ${STATUS_FILE} in it is a review this kit wrote. Pass an empty folder as --review-dir.`);
-      }
-      for (const entry of entries) rmSync(join(root, entry.name), { force: true });
+      for (const entry of entries) rmSync(join(root, entry), { force: true });
     },
   };
 }

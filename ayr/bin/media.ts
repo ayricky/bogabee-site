@@ -24,11 +24,6 @@ export function readChangeFiles(dir = 'changes'): Change[] {
     });
 }
 
-/** Today in the client's time zone, as YYYY-MM-DD. */
-export function today(timezone: string, at = new Date()): string {
-  return clientDate(at, timezone);
-}
-
 /**
  * Runs release.setup, starts the local server, makes the media, writes it
  * under `out`, stops the server. Returns the paths written. Setup runs here as
@@ -55,7 +50,7 @@ export async function mediaCommand(args: {
   const server = await startServer(release.serve.command, release.serve.url);
   let made;
   try {
-    made = await makeMedia(changes, { live: config.site, local: release.serve.url }, args.date ?? today(config.timezone), args.options);
+    made = await makeMedia(changes, { live: config.site, local: release.serve.url }, args.date ?? clientDate(new Date(), config.timezone), args.options);
   } finally {
     await server.stop();
   }

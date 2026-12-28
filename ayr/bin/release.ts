@@ -218,9 +218,9 @@ export function serveReview(options: ServeOptions): Promise<{ port: number; orig
     return ending;
   };
   // A run that stops before it writes status.json leaves no other trace for `ayr release wait`.
-  const ended = (press: { commit: string; rehearsal: boolean; ok: boolean; message: string }): void => {
+  const ended = (press: Press): void => {
     const temporary = join(dir, `.${PRESS_FILE}.${process.pid}.tmp`);
-    writeFileSync(temporary, `${JSON.stringify({ version: 1, ...press, endedAt: new Date().toISOString() })}\n`);
+    writeFileSync(temporary, `${JSON.stringify({ version: 1, ...press })}\n`);
     renameSync(temporary, join(dir, PRESS_FILE));
   };
   // Port 0 asks for any free port, so the names this server answers to are known only once it listens.
@@ -274,6 +274,16 @@ interface Press {
   endedAt: string;
 }
 
+/** What a press came to when its run was cut off after it had begun: status.json still names the step it was at. */
+function cutLine(status: Status, press: Press): string {
+  const at = status.steps.find(step => step.state !== 'ok');
+  const means = press.rehearsal ? 'It was a rehearsal, so nothing went live.'
+    : at?.id === 'checks' ? 'Nothing was deployed.'
+    : at?.id === 'email' ? 'It is live, and the client email may have gone out.'
+    : 'Production may have changed.';
+  return `The ${press.rehearsal ? 'rehearsal' : 'release'} the owner pressed stopped part way${at ? `, at "${at.label}"` : ''}. ${means} ${press.message}`;
+}
+
 export interface Waited {
   /** 0 released or rehearsed, 1 stopped, taken back or replaced, 2 nothing ended in time. */
   code: 0 | 1 | 2;
@@ -297,26 +307,39 @@ export async function waitForRelease(dir: string, { timeoutMs, pollMs = 2000, pa
     }
   };
   const draft = read<{ commit?: string; tag?: string }>(REVIEW_FILE);
-  if (typeof draft?.commit !== 'string' || typeof draft.tag !== 'string') throw new Error(`No review in ${dir}. Run \`ayr release draft --review-dir ${dir}\` first.`);
   const first = read<Status>(STATUS_FILE);
+  // `ayr release undo` removes the review and leaves only the status.
+  if (!draft && first?.state === 'withdrawn') return { code: 1, status: first, line: waitLine(first) };
+  if (typeof draft?.commit !== 'string' || typeof draft.tag !== 'string') throw new Error(`No review in ${dir}. Run \`ayr release draft --review-dir ${dir}\` first.`);
   const pressed = read<Press>(PRESS_FILE)?.endedAt;
+  // Nothing more can happen to a draft that is out.
+  if (first?.tag === draft.tag && first.state === 'done') return { code: 0, status: first, line: waitLine(first) };
   const deadline = now() + timeoutMs;
   for (;;) {
     const review = read<{ commit?: string }>(REVIEW_FILE);
     if (review && review.commit !== draft.commit) return { code: 1, status: null, line: `The review directory now holds another draft, ${String(review.commit).slice(0, 7)}, not the ${draft.commit.slice(0, 7)} this was waiting on.` };
+    // Read before status.json: a run writes its last status first, so a press seen here has its outcome there.
+    const press = read<Press>(PRESS_FILE);
     const status = read<Status>(STATUS_FILE);
     // What had already ended when the wait began is not news, and neither is another draft's status.
     if (status && status.tag === draft.tag && ENDED.includes(status.state) && status.updatedAt !== first?.updatedAt) {
       return { code: status.state === 'done' || status.state === 'rehearsed' ? 0 : 1, status, line: waitLine(status) };
     }
-    // A press whose run stopped before it wrote any progress: the page's server noted how it ended.
-    const press = read<Press>(PRESS_FILE);
-    if (press && press.commit === draft.commit && press.endedAt !== pressed && !press.ok) {
-      return { code: 1, status, line: `The ${press.rehearsal ? 'rehearsal' : 'release'} the owner pressed did not start. ${press.message}` };
+    const mine = status?.tag === draft.tag ? status : null;
+    const failed = press && press.commit === draft.commit && !press.ok ? press : null;
+    // Progress written after the press ended is another run's, and that one is still going.
+    const going = mine?.state === 'releasing' && !(failed && failed.endedAt >= mine.updatedAt);
+    if (failed && failed.endedAt !== pressed && !going) {
+      // With no progress written, the page's server is the only one that noted how it ended.
+      const line = mine?.state === 'releasing' ? cutLine(mine, failed) : `The ${failed.rehearsal ? 'rehearsal' : 'release'} the owner pressed did not start. ${failed.message}`;
+      return { code: 1, status, line };
     }
     if (now() >= deadline) {
-      const going = status?.tag === draft.tag && status.state === 'releasing';
-      return { code: 2, status, line: going ? 'A release of this draft is still running.' : waitLine(null) };
+      const line = going ? 'A release of this draft is still running.'
+        : mine?.state === 'releasing' && failed ? cutLine(mine, failed)
+        : mine && ENDED.includes(mine.state) ? `Nothing has run since this wait began. Before it: ${waitLine(mine)}`
+        : waitLine(null);
+      return { code: 2, status, line };
     }
     await pause(pollMs);
   }

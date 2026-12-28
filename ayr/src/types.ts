@@ -14,10 +14,12 @@ export type IsoDate = string & { readonly __brand: 'IsoDate' };
  * `bytes`: a file this release changed, which must come back byte for byte.
  * `page`: an HTML page, which must answer 200 and contain the text (HTML can be
  * rewritten on the way out by zone features, so it isn't compared byte for byte).
+ * `file`: a file whose bytes git can't give, because a Function answers for it or
+ * the build makes it. It must answer 200 with something that isn't a web page.
  */
 export interface Probe {
   url: string;
-  expect: { kind: 'bytes'; sha256: Sha256 } | { kind: 'page'; contains: string };
+  expect: { kind: 'bytes'; sha256: Sha256 } | { kind: 'page'; contains: string } | { kind: 'file' };
 }
 
 export interface ChangeSummary {

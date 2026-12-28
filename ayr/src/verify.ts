@@ -2,14 +2,15 @@
 // made, so the review page lists them, and `ayr release run` runs them after
 // the deploy.
 //
-// A release has gone live when every file it changed is served by production
-// exactly as committed. That is a stronger fact than "the homepage answers
-// 200", and it needs no version file on the site.
+// `ayr release run` first has Cloudflare name the commit production serves.
+// These probes then check that every file the release changed is served as
+// committed. That is a stronger fact than "the homepage answers 200", and it
+// needs no version file on the site.
 
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { ClientConfig } from './config.ts';
-import { IMAGE, type Entry } from './notes.ts';
+import type { Entry } from './notes.ts';
 import { sha256Hex, type Probe, type Sha256 } from './types.ts';
 
 export const MAX_PROBES = 40;
@@ -22,15 +23,18 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 
 const LINK = /(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+// Pages answers a missing path with the homepage and 200, so a link to one of these is never checked as a page.
+const DOWNLOAD = /\.(pdf|vcf|ics|csv|txt|xml|json|docx?|xlsx?|pptx?|zip|jpe?g|png|gif|webp|avif|svg|mp4|mp3)$/i;
 const TITLE = /<title[^>]*>([\s\S]*?)<\/title>/i;
 
 /**
  * Pure. In priority order, capped at MAX_PROBES:
- * 1. every picture in the entry (bytes),
- * 2. the history page, containing the new heading (page), when updatesUrl is set,
- * 3. every page the entry links to (page, containing its own <title>),
- * 4. the homepage, containing config.monitor.expect if set (page),
- * 5. other files under deploy.dir changed since the last release: non-HTML as bytes, HTML as page.
+ * 1. the history page, containing the new heading (page), when updatesUrl is set,
+ * 2. everything the entry links to (page, containing its own <title>, or the file it is),
+ * 3. the homepage, containing config.monitor.expect if set (page),
+ * 4. other files under deploy.dir changed since the last release: HTML as page, the rest as files.
+ * A file is compared byte for byte, except robots.txt, which Cloudflare may add rules to and so must
+ * hold the committed text, and a path a Function answers for, whose bytes git can't give.
  * `tree` reads a file at the release commit and throws for one that isn't there.
  * `changed` comes from git diff --name-only.
  */
@@ -83,17 +87,23 @@ export function planProbes(input: {
   };
   const bytesProbe = (url: URL, bytes: Uint8Array) => add(url, { kind: 'bytes', sha256: sha256Sync(bytes) });
   const pageProbe = (url: URL, contains: string | null) => add(url, { kind: 'page', contains: contains || '<html' });
+  // `path` is the file's path under deploy.dir. A Function wins over a static file at the same path.
+  const fileProbe = (url: URL, path: string, bytes: Uint8Array | null) => {
+    const rules = bytes && path === '/robots.txt' ? new TextDecoder().decode(bytes).trim() : '';
+    if (!bytes || ['ts', 'js'].some(extension => read(`functions${path}.${extension}`))) add(url, { kind: 'file' });
+    else if (rules) pageProbe(url, rules);
+    else bytesProbe(url, bytes);
+  };
 
   const body = entry?.body ?? '';
-  for (const [, , raw = ''] of body.matchAll(IMAGE)) {
-    const url = onSite(raw);
-    const bytes = url && read(fileOf(url));
-    if (url && bytes) bytesProbe(url, bytes);
-  }
   if (entry && config.updatesUrl) pageProbe(new URL(config.updatesUrl), entry.heading);
   for (const [, raw = ''] of body.matchAll(LINK)) {
     const url = onSite(raw);
-    if (url) pageProbe(url, titleAt(url));
+    if (!url) continue;
+    const path = decodeURIComponent(url.pathname);
+    const bytes = path.endsWith('.html') ? null : read(fileOf(url));
+    if (bytes || DOWNLOAD.test(path)) fileProbe(url, path, bytes);
+    else pageProbe(url, titleAt(url));
   }
   const home = new URL('/', site);
   pageProbe(home, config.monitor?.expect ?? titleAt(home));
@@ -104,7 +114,7 @@ export function planProbes(input: {
     const bytes = read(file);
     if (!bytes) continue; // deleted in this release
     if (path.endsWith('.html')) pageProbe(new URL(pageUrl(path), site), titleOf(bytes));
-    else bytesProbe(new URL(path, site), bytes);
+    else fileProbe(new URL(path, site), path, bytes);
   }
   return probes.slice(0, MAX_PROBES);
 }
@@ -175,6 +185,10 @@ async function runProbe(probe: Probe, fetcher: typeof fetch, deadline: number): 
     if (probe.expect.kind === 'bytes') {
       return (await sha256Hex(bytes)) === probe.expect.sha256 ? result(true, '200, bytes match') : result(false, '200, bytes differ');
     }
+    if (probe.expect.kind === 'file') {
+      if (bytes.length === 0) return result(false, '200, empty');
+      return /\bhtml\b/i.test(response.headers.get('content-type') ?? '') ? result(false, '200, a web page') : result(true, '200, a file');
+    }
     return new TextDecoder().decode(bytes).includes(probe.expect.contains) ? result(true, '200, text found') : result(false, '200, text missing');
   } catch (error) {
     const name = error instanceof Error ? error.name : '';
@@ -205,5 +219,7 @@ function plain(detail: string): string {
   if (/^\d{3}$/.test(detail)) return `answered ${detail}`;
   if (detail === '200, bytes differ') return 'came back different from the release';
   if (detail === '200, text missing') return 'answered without the expected text';
+  if (detail === '200, a web page') return 'answered with a web page instead of the file';
+  if (detail === '200, empty') return 'answered with nothing in it';
   return detail;
 }

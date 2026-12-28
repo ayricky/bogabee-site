@@ -21,7 +21,6 @@ export interface PagesOptions {
 
 interface Deployment {
   id: string;
-  url: string;
   created_on?: string;
   deployment_trigger?: { metadata?: { commit_hash?: string } };
   latest_stage?: { name?: string; status?: string };
@@ -86,14 +85,8 @@ export function createPages({ accountId, token, fetch, exec, wrangler, scratch }
         const log = [ran.stdout.toString(), ran.stderr].filter(Boolean).join('\n');
         if (ran.code !== 0) throw new Error(`wrangler pages deploy exited ${ran.code}:\n${tail(log)}`);
         const detailed = parseOutput(await readFile(output, 'utf8').catch(() => ''));
-        if (detailed) return detailed;
-        // Older wranglers print the URL but write no output file: find its deployment by URL.
-        const url = new RegExp(`https://[a-z0-9-]+\\.${project}\\.pages\\.dev`).exec(log)?.[0];
-        if (!url) throw new Error(`wrangler pages deploy finished but named no deployment:\n${tail(log)}`);
-        // The deploy is done by now. A lookup that fails must not report it as failed, or the caller
-        // would skip the live check and the rollback, so the id is simply left out.
-        const found = (await api<Deployment[]>(`${project}/deployments?per_page=25`).catch(() => [])).find(deployment => deployment.url === url);
-        return { id: found?.id ?? null, url };
+        if (!detailed) throw new Error(`wrangler pages deploy finished but named no deployment:\n${tail(log)}`);
+        return detailed;
       } finally {
         await rm(output, { force: true });
       }
@@ -106,13 +99,13 @@ export function createPages({ accountId, token, fetch, exec, wrangler, scratch }
 }
 
 /** wrangler's output file is one JSON object per line; the deploy writes a `pages-deploy-detailed` one. */
-export function parseOutput(text: string): { id: string; url: string } | null {
+export function parseOutput(text: string): { id: string; url: string; alias?: string } | null {
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const entry = JSON.parse(line) as { type?: unknown; deployment_id?: unknown; url?: unknown };
+      const entry = JSON.parse(line) as { type?: unknown; deployment_id?: unknown; url?: unknown; alias?: unknown };
       if (entry.type === 'pages-deploy-detailed' && typeof entry.deployment_id === 'string' && typeof entry.url === 'string') {
-        return { id: entry.deployment_id, url: entry.url };
+        return { id: entry.deployment_id, url: entry.url, ...(typeof entry.alias === 'string' && entry.alias ? { alias: entry.alias } : {}) };
       }
     } catch {
       // not ours

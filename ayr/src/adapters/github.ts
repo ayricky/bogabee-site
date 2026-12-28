@@ -7,6 +7,8 @@ import type { Checks, GitHubRecord, Notify } from '../release.ts';
 import { sha256Hex, type Sha } from '../types.ts';
 
 const API = 'https://api.github.com';
+// How far GitHub's clocks may disagree on a publish and the run it starts.
+const CLOCK_SLACK_MS = 5000;
 
 interface Asset {
   id: number;
@@ -23,6 +25,7 @@ interface Release {
   html_url?: string;
   body?: string | null;
   assets: Asset[];
+  published_at?: string | null;
 }
 
 /** A release body as it compares: GitHub may store other line endings and drop trailing space. */
@@ -41,6 +44,7 @@ interface WorkflowRun {
   conclusion: string | null;
   html_url?: string;
   run_attempt?: number;
+  created_at: string;
 }
 
 type Call = <T>(url: string, init?: { method?: string; body?: Uint8Array | string; type?: string }) => Promise<T>;
@@ -77,13 +81,18 @@ export function createChecks({ repo, token, workflow, fetch }: { repo: string; t
   };
 }
 
-/** The newest run of `workflow` that the Release for a tag started. A release run's head_branch is the tag. Needs `actions: write` to rerun. */
+/**
+ * The newest run of `workflow` that this publish of the tag's Release started. A release run's head_branch
+ * is the tag, and the run of a deleted Release keeps it, so one made before the publish is left out. A rerun
+ * keeps the time its run was made. Needs `actions: write` to rerun.
+ */
 export function createNotify({ repo, token, workflow, fetch }: { repo: string; token: string; workflow: string; fetch: typeof globalThis.fetch }): Notify {
   const call = caller(token, fetch);
   return {
-    async status(tag) {
+    async status(tag, publishedAt) {
+      const since = Date.parse(publishedAt) - CLOCK_SLACK_MS;
       const { workflow_runs: runs } = await call<{ workflow_runs: WorkflowRun[] }>(`/repos/${repo}/actions/runs?event=release&per_page=100`);
-      const newest = runs.filter(run => run.name === workflow && run.event === 'release' && run.head_branch === tag).toSorted((a, b) => b.id - a.id)[0];
+      const newest = runs.filter(run => run.name === workflow && run.event === 'release' && run.head_branch === tag && Date.parse(run.created_at) >= since).toSorted((a, b) => b.id - a.id)[0];
       if (!newest) return { state: 'none' };
       const run = { id: newest.id, ...(newest.html_url ? { url: newest.html_url } : {}), ...(newest.run_attempt === undefined ? {} : { attempt: newest.run_attempt }) };
       if (newest.status !== 'completed') return { state: 'pending', ...run };
@@ -106,13 +115,11 @@ export function createGitHub({ repo, token, fetch }: { repo: string; token: stri
     if (!response.ok) throw new Error(`GitHub GET ${path} answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
     return new Uint8Array(await response.arrayBuffer());
   };
+  const publishedAt = (release: Release): string => {
+    if (!release.published_at) throw new Error(`GitHub did not say when the Release for ${release.tag_name} was published, so its email run can't be told from an earlier one. Run this again.`);
+    return release.published_at;
+  };
   return {
-    /**
-     * A release that already has this tag is never trusted as it stands. A published one must hold
-     * the reviewed note, pictures and video, or this throws. A draft is made to hold them before it goes
-     * public. With `keep` the caller no longer has the reviewed files: the note is still enforced, and
-     * whatever pictures and video the release holds stay.
-     */
     async release(tag, title, body, media) {
       // Listed, not fetched by tag: a draft left by an interrupted run has no tag lookup.
       const existing = (await call<Release[]>(`/repos/${repo}/releases?per_page=100`)).find(release => release.tag_name === tag);
@@ -153,7 +160,7 @@ export function createGitHub({ repo, token, fetch }: { repo: string; token: stri
         if (normalized(existing.body) !== normalized(body) || !sameMedia) {
           throw new Error(`A published release for ${tag} holds a different note, pictures or video from the ones reviewed: ${existing.html_url ?? `release ${existing.id}`}. Compare them before anything is sent again. To publish the reviewed ones, delete that release, keep the tag, and run this again.`);
         }
-        return { made: 'already', video: held.some(isVideo) };
+        return { made: 'already', video: held.some(isVideo), publishedAt: publishedAt(existing) };
       }
       if (!existing) {
         const missing = lost(new Set());
@@ -184,9 +191,9 @@ export function createGitHub({ repo, token, fetch }: { repo: string; token: stri
         attached.add(want.name);
       }
       if (release.draft) {
-        await call(`/repos/${repo}/releases/${release.id}`, { method: 'PATCH', body: JSON.stringify({ draft: false }) });
+        release = await call<Release>(`/repos/${repo}/releases/${release.id}`, { method: 'PATCH', body: JSON.stringify({ draft: false }) });
       }
-      return { made: 'published', video: [...attached].some(name => name.endsWith('.mp4')) };
+      return { made: 'published', video: [...attached].some(name => name.endsWith('.mp4')), publishedAt: publishedAt(release) };
     },
   };
 }

@@ -41,6 +41,8 @@ export const NOTIFY_WAIT_MS = 15 * 60_000;
 export const RUNNING_MS = 30 * 60_000;
 export const SERVING_POLL_MS = 5_000;
 export const SERVING_WAIT_MS = 60_000;
+/** How many status reads in a row may fail before a wait gives up: a blip ends sooner, and a refused token never does. */
+export const READ_FAILURES = 8;
 
 /** A client config with the release block: the release commands refuse a config without it. */
 export type ReleaseClient = ClientConfig & { release: ReleaseConfig };
@@ -117,9 +119,9 @@ export interface GitHubRecord {
    * that holds anything else throws.
    * A picture this machine no longer has must already be on the Release as the reviewed file, by its hash:
    * else it throws before anything is published, since the email can't go without it.
-   * The answer says whether the Release ends up with a video.
+   * The answer says whether the Release ends up with a video, and when GitHub published it.
    */
-  release(tag: ProdTag, title: string, body: string, media: ReleaseMedia): Promise<{ made: 'published' | 'already'; video: boolean }>;
+  release(tag: ProdTag, title: string, body: string, media: ReleaseMedia): Promise<{ made: 'published' | 'already'; video: boolean; publishedAt: string }>;
 }
 
 /**
@@ -157,9 +159,9 @@ export function assetUrl(repo: string, tag: ProdTag, file: string): string {
   return `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(file)}`;
 }
 
-/** The Notify release workflow's newest run for a tag. `attempt` rises when a run is rerun. */
+/** The Notify release workflow's newest run for a tag's Release since it was published. `attempt` rises when a run is rerun. */
 export interface Notify {
-  status(tag: ProdTag): Promise<{ state: 'none' | 'pending' | 'success' | 'failed'; url?: string; id?: number; attempt?: number }>;
+  status(tag: ProdTag, publishedAt: string): Promise<{ state: 'none' | 'pending' | 'success' | 'failed'; url?: string; id?: number; attempt?: number }>;
   rerun(id: number): Promise<void>;
 }
 
@@ -172,9 +174,9 @@ export interface Pages {
   productionDeployment(project: string, notCommit: Sha, lastRelease: Sha | null): Promise<string | null>;
   /**
    * wrangler pages deploy <dir> --project-name <project> --branch <branch> --commit-hash <sha>, run from `root`.
-   * Returns the deployment's URL, and its id when Cloudflare gave one. A throw means the deploy may or may not have happened.
+   * Returns the deployment's URL, its branch's own address when it has one, and its id when Cloudflare gave one. A throw means the deploy may or may not have happened.
    */
-  deploy(input: { project: string; root: string; dir: string; branch: string; commit: Sha }): Promise<{ id: string | null; url: string }>;
+  deploy(input: { project: string; root: string; dir: string; branch: string; commit: Sha }): Promise<{ id: string | null; url: string; alias?: string }>;
   /** The commit of the deployment production serves now, or null when it has none or Cloudflare recorded no commit for it. */
   productionCommit(project: string): Promise<string | null>;
   /** POST …/pages/projects/<project>/deployments/<id>/rollback */
@@ -196,6 +198,8 @@ export interface ReviewDir {
   remove(name: string): void;
   /** Creates the directory and empties it. Only files go, and only from a folder that is empty or holds a review.json or status.json this kit wrote. */
   clear(): void;
+  /** Throws as clear() would, and changes nothing. */
+  checkClear(): void;
 }
 
 /** The pure work of other modules, behind one seam, so the order and failure handling are tested on their own. */
@@ -529,6 +533,8 @@ export async function runDraft(deps: DraftDeps): Promise<DraftOutcome> {
   }
   const heading = plan.kind === 'note' ? plan.heading : null;
 
+  // Writing the review comes after the push, so a folder it would refuse has to stop the draft here.
+  deps.review.checkClear();
   // The checkout was clean, so anything git sees now is setup's. `ayr release run` refuses a checkout with
   // changes, so a draft made over them could never be released: refuse it here, before anything is written.
   for (const command of release.setup) await git.run(command);
@@ -798,12 +804,34 @@ async function takenBack(deps: Deps, review: Review): Promise<string | null> {
   return null;
 }
 
+/**
+ * A status read for a wait that asks again and again. One that fails is null: nothing new, ask again.
+ * It throws on the wait's `last` ask, and after READ_FAILURES in a row. For reads only: a call that
+ * changes something may have worked, so it is never repeated.
+ */
+function patient<T>(deps: Deps, what: string, read: () => Promise<T>): (last: boolean) => Promise<{ value: T } | null> {
+  let failures = 0;
+  return async last => {
+    try {
+      const value = await read();
+      failures = 0;
+      return { value };
+    } catch (error) {
+      failures += 1;
+      if (last || failures >= READ_FAILURES) throw error;
+      deps.log('release.read-failed', { what, failures, reason: message(error) });
+      return null;
+    }
+  };
+}
+
 /** Step 1. A string is why the checks did not pass. `beat` runs before each wait, so status.json stays fresh. */
 async function awaitChecks(deps: Deps, commit: Sha, beat: () => void): Promise<string | null> {
   const workflow = deps.config.release.checksWorkflow;
   const deadline = deps.now().getTime() + CHECKS_WAIT_MS;
+  const ask = patient(deps, 'checks', () => deps.checks.status(commit));
   for (;;) {
-    const status = await deps.checks.status(commit);
+    const status = (await ask(deps.now().getTime() >= deadline))?.value;
     if (status === 'success') return null;
     if (status === 'failed') return `"${workflow}" failed on ${short(commit)}. Nothing was deployed. Fix main, run \`ayr release undo\`, then draft again.`;
     if (deps.now().getTime() >= deadline) return `"${workflow}" has not finished on ${short(commit)} after ${CHECKS_WAIT_MS / 60_000} minutes. Nothing was deployed. Run this again once it passes.`;
@@ -817,14 +845,21 @@ async function awaitChecks(deps: Deps, commit: Sha, beat: () => void): Promise<s
  * publishing started. A failed run is rerun once, and only when this call is a
  * resume: a run that fails right after its own publish is reported as it is.
  */
-async function awaitNotify(deps: Deps, tag: ProdTag, resumed: boolean, beat: () => void): Promise<{ sent: true; url?: string } | { sent: false; reason: string }> {
+async function awaitNotify(deps: Deps, tag: ProdTag, publishedAt: string, resumed: boolean, beat: () => void): Promise<{ sent: true; url?: string } | { sent: false; reason: string }> {
   const { notify, now } = deps;
   const workflow = deps.config.release.notifyWorkflow;
   const started = now().getTime();
   let deadline = started + NOTIFY_WAIT_MS;
   let reran: number | null = null; // the attempt this call reran
+  const ask = patient(deps, 'notify', () => notify.status(tag, publishedAt));
   for (;;) {
-    const run = await notify.status(tag);
+    const answer = await ask(now().getTime() >= deadline);
+    if (!answer) {
+      beat();
+      await deps.sleep(NOTIFY_POLL_MS);
+      continue;
+    }
+    const run = answer.value;
     const at = run.url ? ` ${run.url}` : '';
     // Right after a rerun the API can still show the attempt that failed.
     const stale = reran !== null && run.attempt !== undefined && run.attempt <= reran;
@@ -1019,8 +1054,9 @@ export async function runRelease(deps: Deps, input: { rehearsal: boolean; commit
       try {
         // A deployment Cloudflare accepted can take a moment to become production.
         const deadline = deps.now().getTime() + SERVING_WAIT_MS;
+        const ask = patient(deps, 'production', () => pages.productionCommit(project));
         for (;;) {
-          serves = (await pages.productionCommit(project)) === commit;
+          serves = (await ask(deps.now().getTime() >= deadline))?.value === commit;
           if (serves || deps.now().getTime() >= deadline) break;
           await deps.sleep(SERVING_POLL_MS);
         }
@@ -1100,7 +1136,7 @@ export async function runRelease(deps: Deps, input: { rehearsal: boolean; commit
   try {
     const release = await deps.github.release(tag, `${config.noun} — ${entry.heading}`, email ?? entryText(entry), media);
     attached = release.video;
-    sent = await awaitNotify(deps, tag, release.made === 'already', save);
+    sent = await awaitNotify(deps, tag, release.publishedAt, release.made === 'already', save);
   } catch (error) {
     sent = { sent: false, reason: message(error) };
   }

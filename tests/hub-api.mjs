@@ -2,7 +2,9 @@
 // with a local D1 and R2 and a stand-in for Cloudflare Access's signing keys.
 //   node tests/hub-api.mjs
 import assert from 'node:assert/strict';
-import { startSite, OWNER } from './harness.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { startSite, OWNER, root } from './harness.mjs';
 
 const site = await startSite();
 const { B, token } = site;
@@ -72,6 +74,27 @@ try {
         assert.equal(new URL(old.headers.get('location')).pathname, '/journal/splitting-hives/');
         assert.equal(old.headers.get('cache-control'), 'no-store');
         assert.doesNotMatch(await text(await get('/sitemap.xml')), /spring-splits/);
+    });
+    await check('every page opts out of automatic dark mode', async () => {
+        const dist = join(root, 'dist');
+        const lightOnly = (html, name) => {
+            const head = html.slice(0, html.indexOf('</head>'));
+            assert.match(head, /<meta name="color-scheme" content="only light">/, `${name} has no color-scheme tag`);
+            assert.match(head, /<link rel="stylesheet" href="\/assets\/css\/brand\.css">/, `${name} does not load brand.css`);
+        };
+        assert.match(readFileSync(join(dist, 'assets/css/brand.css'), 'utf8'), /:root\s*\{[^}]*color-scheme: only light;/);
+
+        const built = readdirSync(dist, { recursive: true }).filter(f => f.endsWith('.html'));
+        for (const f of ['index.html', '404.html', join('favors', 'index.html'), join('hub', 'index.html')]) assert.ok(built.includes(f), `${f} was not built`);
+        for (const f of built) lightOnly(readFileSync(join(dist, f), 'utf8'), f);
+
+        // Pages the Functions write on request.
+        const served = async (name, r, status = 200) => { assert.equal(r.status, status, name); lightOnly(await text(r), name); };
+        for (const path of ['/', '/apiary/', '/journal/', `/journal/${post.slug}/`]) await served(path, await get(path));
+        await served('missing post', await get('/journal/no-such-post/'), 404);
+        await served('post preview', await get(`/hub/preview/${post.id}`, { headers: await as() }));
+        await served('missing preview', await get('/hub/preview/no-such-post', { headers: await as() }), 404);
+        await served('Apiary preview', await api('POST', '/api/hub/preview/apiary', seeded.pages.apiary));
     });
     await check('slugs stay unique', async () => {
         await api('PUT', '/api/hub/posts', { title: 'Honey notes', status: 'draft' });

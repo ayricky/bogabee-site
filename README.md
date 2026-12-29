@@ -63,6 +63,10 @@ Customers build favors at `/favors/` and send a request to `POST /api/favors/quo
 - **Logos** go to R2 under `favors/`. Only the hub can download them, always as a file, never shown inline.
 - **Email to the owner** goes through Resend when `RESEND_API_KEY` and `FAVORS_NOTIFY_TO` are set. Production sends to bogabeeapiaries@gmail.com and everything else to ayrsoftwaredev@gmail.com. Replies go to the customer.
 
+## Colors
+
+The site has no dark version. Every page declares `color-scheme: only light`, in its head and in `brand.css`, so Safari's Adaptive Dark Mode leaves the colors alone. `npm test` fails if a page ships without it.
+
 ## The bee
 
 `public/assets/js/bee.js` draws the bee that follows the pointer. It keeps its distance from fast moves and dozes when the visitor stops. The footer has a "Hide the bee" switch, and with reduced motion turned on the bee sits still.

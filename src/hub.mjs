@@ -8,6 +8,7 @@ function hubLayout({ title, screen, body, css = [], js = [], modules = [] }) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="only light">
     <meta name="robots" content="noindex">
     <title>${esc(title)} | Bogabee Hub</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">

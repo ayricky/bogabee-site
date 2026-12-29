@@ -1,5 +1,8 @@
 /* Shared by the three takes: Bogabee's palette, type and components. Each page styles its own hero. */
 :root {
+    /* The site has no dark version. "only" stops Safari's Adaptive Dark Mode from making one; plain "light" may not. */
+    color-scheme: only light;
+
     --gold: #f4d34a;           /* logo field */
     --brown: #563621;          /* logo bee and lettering */
     --honey: #e0a526;
